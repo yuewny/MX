@@ -31,6 +31,10 @@ do
     end
 
     local function wallet()
+        local real = _G.MX.RealWallet
+        if real and (real.Screws or real.Gears) then
+            return tonumber(real.Screws) or 0, tonumber(real.Gears) or 0
+        end
         return tonumber(localPlayer:GetAttribute("Screws")) or 0, tonumber(localPlayer:GetAttribute("Gears")) or 0
     end
 
@@ -245,24 +249,42 @@ do
         return folder and folder:FindFirstChild("Perks")
     end
 
+    local function generalPool()
+        local killers = ReplicatedStorage:FindFirstChild("Killers")
+        local folder = killers and killers:FindFirstChild("!General")
+        return folder and folder:FindFirstChild("Perks")
+    end
+
+    local function poolHas(killer, name)
+        local own = killerPool(killer)
+        local general = generalPool()
+        return (own and own:FindFirstChild(name) ~= nil) or (general and general:FindFirstChild(name) ~= nil) or false
+    end
+
+    local function perkCost(killer, name)
+        local own = killerPool(killer)
+        local general = generalPool()
+        local folder = (own and own:FindFirstChild(name)) or (general and general:FindFirstChild(name))
+        return folder and tonumber(folder:GetAttribute("cost"))
+    end
+
     local function killerUnlocked()
         return levels(invoke(remote("ShopKillers", "GetUnlockedPerks")))
     end
 
     local function ensureKillerPerk(name, killer, unlocked)
-        local pool = killerPool(killer)
-        local real = realName(name, pool or unlocked)
-        if not real or (pool and not pool:FindFirstChild(real)) then
+        local real = realName(name, killerPool(killer), generalPool(), unlocked)
+        if not real or not poolHas(killer, real) then
             return nil
         end
         if (unlocked[real] or 0) >= 1 then
             return real
         end
-        local buy = remote("Shop", "PurchasePerk")
-        local info = invoke(remote("Shop", "GetPerkInfo"), real)
+        local buy = remote("ShopKillers", "PurchaseKillerPerk")
+        local price = perkCost(killer, real)
         local _, gears = wallet()
-        if buy and type(info) == "table" and not info.owned and tonumber(info.price) and gears >= tonumber(info.price) then
-            buy:FireServer(real)
+        if buy and price and gears >= price then
+            buy:FireServer(killer, real)
             task.wait(0.5)
             local fresh = killerUnlocked()
             if (fresh[real] or 0) >= 1 then
@@ -281,8 +303,7 @@ do
         local bought = 0
         local unlocked = killerUnlocked()
         for _, name in ipairs(KILLER_PRESETS[Kill.preset] or {}) do
-            local pool = killerPool(killer)
-            local real = realName(name, pool or unlocked)
+            local real = realName(name, killerPool(killer), generalPool(), unlocked)
             local had = real and (unlocked[real] or 0) >= 1
             if ensureKillerPerk(name, killer, unlocked) and not had then
                 bought += 1
@@ -308,15 +329,14 @@ do
             local entry = type(equipped) == "table" and equipped["perk" .. i]
             current[i] = type(entry) == "table" and entry.name or nil
         end
-        local pool = killerPool(killer)
         local usableOwned = {}
         for name, level in pairs(unlocked) do
-            if not pool or pool:FindFirstChild(name) then
+            if poolHas(killer, name) then
                 usableOwned[name] = level
             end
         end
         fillSlots(want, current, usableOwned, function(name)
-            return not pool or pool:FindFirstChild(name) ~= nil
+            return poolHas(killer, name)
         end)
         local changed = 0
         for i = 1, SLOTS do
@@ -330,13 +350,12 @@ do
     end
 
     function Kill.levelUp()
-        local level = remote("Shop", "LevelUpPerk")
+        local level = remote("ShopKillers", "LevelUpPerk")
         local killer = selectedKiller()
         if not (level and killer) then
             return 0
         end
         local unlocked = killerUnlocked()
-        local pool = killerPool(killer)
         local order, seen = {}, {}
         for _, name in ipairs(KILLER_PRESETS[Kill.preset] or {}) do
             local real = realName(name, unlocked)
@@ -346,7 +365,7 @@ do
             end
         end
         for _, name in ipairs(spend(unlocked)) do
-            if not seen[name] and (not pool or pool:FindFirstChild(name)) then
+            if not seen[name] and poolHas(killer, name) then
                 seen[name] = true
                 order[#order + 1] = name
             end
