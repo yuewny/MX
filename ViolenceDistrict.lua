@@ -541,7 +541,7 @@ local MX = {}
 do
     local BASE = "https://raw.githubusercontent.com/yuewny/MX/main/VD/"
     local FOLDER = "MXHUB/VD"
-    local NAMES = {"AssistFree", "AutoDisarm", "Emote", "Extras", "Heal", "KillerAbilities", "KillerESP", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
+    local NAMES = {"AssistFree", "AutoDisarm", "Emote", "EspPlus", "Extras", "Heal", "KillerAbilities", "KillerESP", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
     local results, pending = {}, {}
     local canFile = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
     if canFile and type(makefolder) == "function" and type(isfolder) == "function" then
@@ -835,7 +835,6 @@ do
         AutoParry = false,
         ParrySafety = false,
         ParryAggressive = false,
-        ParryUltimate = false,
         ParryCircle = true,
         ParryRadius = 15,
         ParryFace = 0.35,
@@ -1654,7 +1653,7 @@ do
 
     local function onAttackRemote(...)
         local config = _G.MX.ParryConfig
-        if not (config.AutoParry and config.ParryUltimate) or _G.MX.State.ParryCooldown then
+        if not config.AutoParry or _G.MX.State.ParryCooldown then
             return
         end
         local character = localPlayer.Character
@@ -1672,7 +1671,7 @@ do
                 end
             end
         end
-        if best and timeToContact(myRoot, best, config.ParryRadius) <= livePing() + 0.15 then
+        if best and (timeToContact(myRoot, best, config.ParryRadius) <= livePing() + 0.15) then
             ExecuteParry(best)
         end
     end
@@ -1704,7 +1703,7 @@ do
     local ultimateNext = 0
     local function ultimateStep()
         local config = _G.MX.ParryConfig
-        if not (config.AutoParry and config.ParryUltimate) or _G.MX.State.ParryCooldown then
+        if not config.AutoParry or _G.MX.State.ParryCooldown then
             return
         end
         local character = localPlayer.Character
@@ -1729,7 +1728,7 @@ do
     end
 
     MXTrack(RunService.Heartbeat:Connect(function()
-        if _G.MX.ParryConfig.ParryUltimate and os.clock() >= ultimateNext then
+        if _G.MX.ParryConfig.AutoParry and os.clock() >= ultimateNext then
             ultimateNext = os.clock() + 0.02
             pcall(ultimateStep)
         end
@@ -1826,7 +1825,7 @@ do
     _G.MX.InfinityZoom = {Enabled = false}
     _G.MX.StretchRes = {Enabled = false, Amount = 0.67, Conn = nil}
     _G.MX.CameraFOV = {Enabled = false, Value = 90, Connection = nil}
-    _G.MX.Auto = {SkillCheck = false, AntiTrap = false, SkillCheckMode = "Legit", TrapMode = "Perfect"}
+    _G.MX.Auto = {SkillCheck = false, AntiTrap = false, SkillCheckMode = "Perfect", TrapMode = "Perfect"}
     _G.MX.MapPredict = {Enabled = false}
     _G.MX.KillerPerks = {Enabled = false, Gui = nil, Minimized = false}
 
@@ -1843,7 +1842,7 @@ do
     _G.MX.State.busy = false
     _G.MX.State.RandomMode_IsNormal = false
     _G.MX.Connections = {SkillHeartbeat = nil}
-    _G.MX.Speed = {Enabled = false, Value = 0.5, Connection = nil, Loop = nil}
+    _G.MX.Speed = {Enabled = false, Value = 1, Connection = nil, Loop = nil}
     _G.MX.AutoRun = {PC = false, Mobile = false, MobileThread = nil}
 
     tbl = {
@@ -3242,11 +3241,12 @@ do
                     local remaining = (goalRot + center - rot) % 360
                     local lead = st.dt * 1.5 + 0.01
                     local inWindow = rel >= lo and rel <= hi
-                    local missedGreat = mode == "Legit" and rel > hi and rel <= 150
-                    if inWindow or missedGreat or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
+                    local reachable = rel >= lo - 6 and rel <= hi + 34
+                    if inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
                         st.fired = true
                         _G.MX.State.busy = true
                         task.spawn(function()
+                            line.Rotation = goal.Rotation + center
                             fn24()
                             task.wait(0.08)
                             _G.MX.State.busy = false
@@ -3882,11 +3882,6 @@ do
                         setnamecallmethod(v8)
                         return namecall(arg, newDir, table.unpack(rest, 1, rest.n))
                     end
-                end
-
-                if v8 == "FireServer" and arg.Name == "RepairEvent" then
-                    local point, repairing = ...
-                    _G.MX.RepairPoint = repairing == true and point or nil
                 end
 
                 if _G.MX.NoFall.Enabled and fall and arg == fall then
@@ -4775,24 +4770,6 @@ do
 
             if humanoid and GetRole() == "Killer" and humanoid.WalkSpeed < 16 then
                 humanoid.WalkSpeed = 16
-            end
-        end
-
-        if _G.MX.SurvivorNoSlowdown and os.clock() < (_G.MX.SlowUntil or 0) then
-            local character = localPlayer.Character
-            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-
-            if humanoid and GetRole() ~= "Killer" and not character:GetAttribute("Trapped") and not character:GetAttribute("IsCarried") and not character:GetAttribute("Knocked") then
-                local wanted = 10
-                if character:GetAttribute("Crouching") == true then
-                    wanted = 6
-                elseif character:GetAttribute("Sprinting") == true then
-                    wanted = 17
-                end
-                wanted = wanted * (tonumber(character:GetAttribute("walkboost")) or 1)
-                if humanoid.WalkSpeed > 0 and humanoid.WalkSpeed < wanted then
-                    humanoid.WalkSpeed = wanted
-                end
             end
         end
 
@@ -8048,8 +8025,7 @@ do
     AbilityCard = buildSection(S_Page, "Survivor Ability", "flame")
     FakePerksCard = buildSection(S_Page, "Fake Perks", "star")
     SurvivorHealCard = buildSection(S_Page, "Heal", "heart-pulse")
-    ShieldCard = buildSection(S_Page, "Riot Shield", "swords")
-    StatsCard = buildSection(S_Page, "Custom User", "user-cog")
+    ShieldCard = buildSection(S_Page, "Riot Shield", "shield")
     PistolSection = buildSection(S_Page, "TOF", "target")
 
     KillerAimbotCard = buildSection(K_Page, "Melee Aimbot", "swords")
@@ -8085,102 +8061,12 @@ do
         _G.MX.Speed.Enabled = enabled
     end, {Flag = "SpeedBoost"})
 
-    do
-        local slowEvents = {}
-        local disabled = {}
-        local function collectSlowEvents()
-            local mech = ReplicatedStorage:FindFirstChild("Remotes")
-            mech = mech and mech:FindFirstChild("Mechanics")
-            if not mech then
-                return
-            end
-            local serverSlow = mech:FindFirstChild("Slowserver")
-            local localSlow = mech:FindFirstChild("Slow")
-            slowEvents = {}
-            if serverSlow and serverSlow:IsA("RemoteEvent") then
-                slowEvents[#slowEvents + 1] = serverSlow.OnClientEvent
-            end
-            if localSlow and localSlow:IsA("BindableEvent") then
-                slowEvents[#slowEvents + 1] = localSlow.Event
-            end
-        end
-
-        local function setSlowHandlers(block)
-            if type(getconnections) ~= "function" then
-                return
-            end
-            for _, signal in ipairs(slowEvents) do
-                local ok, list = pcall(getconnections, signal)
-                if ok and type(list) == "table" then
-                    for _, conn in ipairs(list) do
-                        if block and not disabled[conn] then
-                            if pcall(function() conn:Disable() end) then
-                                disabled[conn] = true
-                            end
-                        elseif not block and disabled[conn] then
-                            pcall(function() conn:Enable() end)
-                            disabled[conn] = nil
-                        end
-                    end
-                end
-            end
-        end
-
-        local noteConns = {}
-        local function watchSlow()
-            for _, c in ipairs(noteConns) do
-                pcall(function() c:Disconnect() end)
-            end
-            noteConns = {}
-            collectSlowEvents()
-            for _, signal in ipairs(slowEvents) do
-                local okc, conn = pcall(function()
-                    return signal:Connect(function(speed, duration)
-                        if _G.MX.SurvivorNoSlowdown then
-                            _G.MX.SlowUntil = os.clock() + (tonumber(duration) or 1) + 0.3
-                        end
-                    end)
-                end)
-                if okc and conn then
-                    noteConns[#noteConns + 1] = conn
-                end
-            end
-        end
-
-        task.spawn(function()
-            while not lib.API.Unloaded do
-                if _G.MX.SurvivorNoSlowdown then
-                    if #slowEvents == 0 then
-                        watchSlow()
-                    end
-                    setSlowHandlers(true)
-                end
-                task.wait(1)
-            end
-        end)
-        lib.API.Track(function()
-            setSlowHandlers(false)
-            for _, c in ipairs(noteConns) do
-                pcall(function() c:Disconnect() end)
-            end
-        end)
-
-        MovementCard:AddToggle("No Slowdown", false, function(on)
-            _G.MX.SurvivorNoSlowdown = on
-            if on then
-                watchSlow()
-                setSlowHandlers(true)
-            else
-                _G.MX.SlowUntil = 0
-                setSlowHandlers(false)
-            end
-        end, {Flag = "SurvivorNoSlowdown"})
-    end
-
-    MovementCard:AddSlider("SpeedAmount", 0.1, 1.5, 0.5, function(value)
+    MovementCard:AddSlider("SpeedAmount", 0.1, 5, 1, function(value)
         _G.MX.Speed.Value = value
     end, {Increment = 0.1, Flag = "SpeedAmount"})
 
+
+    UserCard = buildSection(M_Page, "Custom User", "contact")
 
     local ExtraCard = buildSection(M_Page, "Emote", "smile")
     MX.run("Emote", {ExtraCard = ExtraCard, lib = lib, localPlayer = localPlayer})
@@ -8723,7 +8609,7 @@ do
 
 MX.run("AutoDisarm", {CollectionService = CollectionService, GetRole = function(...) return GetRole(...) end, ReplicatedStorage = ReplicatedStorage, TrapCard = TrapCard, lib = lib, localPlayer = localPlayer})
 
-    GenCard:AddDropdown("Mode", {"Legit", "Normal", "Random"}, false, function(skillCheckMode)
+    GenCard:AddDropdown("Mode", {"Perfect", "Normal", "Random"}, false, function(skillCheckMode)
         _G.MX.Auto.SkillCheckMode = skillCheckMode
         _G.MX.State.RandomMode_IsNormal = false
     end, {Flag = "SkillCheckMode"})
@@ -8744,7 +8630,7 @@ local v3 = AbilityCard:AddToggle("No Fall Damage", false, function(arg)
     setNoFall(arg)
 end, {Flag = "NoFallDamage"})
 
-MX.run("Extras", {Players = Players, ReplicatedStorage = ReplicatedStorage, localPlayer = localPlayer, MovementCard = MovementCard, FakePerksCard = FakePerksCard, GenCard = GenCard, ShieldCard = ShieldCard, StatsCard = StatsCard})
+MX.run("Extras", {Players = Players, ReplicatedStorage = ReplicatedStorage, localPlayer = localPlayer, FakePerksCard = FakePerksCard, ShieldCard = ShieldCard, UserCard = UserCard})
 
 MX.run("Heal", {CollectionService = CollectionService, Players = Players, ReplicatedStorage = ReplicatedStorage, SurvivorHealCard = SurvivorHealCard, localPlayer = localPlayer})
 
@@ -8802,18 +8688,12 @@ end, {Flag = "NoSlowdown"})
 MX.run("Perks", {K_Page = K_Page, ReplicatedStorage = ReplicatedStorage, S_Page = S_Page, localPlayer = localPlayer})
 
 do
-    local PS = S_Page:CreateSection("Auto Parry", "swords")
+    local PS = S_Page:CreateSection("Auto Parry", "shield-check")
     PS:AddToggle("Auto Parry", false, function(on)
         local cfg = _G.MX.ParryConfig
         cfg.AutoParry = on
         _G.MX.AutoParryCustom.IsActive = on
     end, {Flag = "AutoParry"})
-    PS:AddToggle("Aggressive Mode", false, function(on)
-        _G.MX.ParryConfig.ParryAggressive = on
-    end, {Flag = "AutoParryAggressive"})
-    PS:AddToggle("Ultimate Mode", false, function(on)
-        _G.MX.ParryConfig.ParryUltimate = on
-    end, {Flag = "AutoParryUltimate"})
     PS:AddSlider("Parry Radius", 5, 25, 15, function(value)
         _G.MX.ParryConfig.ParryRadius = value
     end, {Increment = 1, Flag = "AutoParryRadius"})
@@ -8938,6 +8818,9 @@ EspMasterCard:AddCheckbox("ESP Hook Count", false, function(hookCount)
 end, {Flag = "EspHookCount"})
 
 MX.run("KillerESP", {EspMasterCard = EspMasterCard, Players = Players, RunService = RunService, lib = lib, localPlayer = localPlayer})
+
+local RadarCard = EspPage:CreateSection("Radar", "radar")
+MX.run("EspPlus", {RadarCard = RadarCard, Players = Players, RunService = RunService, localPlayer = localPlayer, GetGenerators = function() return tbl4.Generators end})
 local v46 = EspPage:CreateSection("World Effects", "flashlight")
 PerfCard = v46
 
