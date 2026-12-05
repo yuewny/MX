@@ -541,7 +541,7 @@ local MX = {}
 do
     local BASE = "https://raw.githubusercontent.com/yuewny/MX/main/VD/"
     local FOLDER = "MXHUB/VD"
-    local NAMES = {"AssistFree", "AutoDisarm", "Emote", "EspPlus", "Extras", "Heal", "KillerAbilities", "KillerESP", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
+    local NAMES = {"AssistFree", "AutoDisarm", "Emote", "EspPlus", "Extras", "Heal", "KillerAbilities", "KillerESP", "LowGfx", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
     local results, pending = {}, {}
     local canFile = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
     if canFile and type(makefolder) == "function" and type(isfolder) == "function" then
@@ -1651,6 +1651,7 @@ do
         return false
     end
 
+    local attackHint
     local function onAttackRemote(...)
         local config = _G.MX.ParryConfig
         if not config.AutoParry or _G.MX.State.ParryCooldown then
@@ -1671,8 +1672,8 @@ do
                 end
             end
         end
-        if best and (timeToContact(myRoot, best, config.ParryRadius) <= livePing() + 0.15) then
-            ExecuteParry(best)
+        if best then
+            attackHint = {root = best, at = os.clock()}
         end
     end
 
@@ -1711,16 +1712,28 @@ do
         if not myRoot or IsDowned(character) or not IsSafeToParry(character) then
             return
         end
-        local lead = livePing() * 0.5 + 0.06
+        local lead = livePing() * 0.5 + 0.03
         for _, player in ipairs(Players:GetPlayers()) do
             local killerChar = player ~= localPlayer and player.Character
             local killerRoot = killerChar and killerChar:FindFirstChild("HumanoidRootPart")
             if killerRoot and IsKiller(player) then
                 local distance = (killerRoot.Position - myRoot.Position).Magnitude
-                if distance <= config.ParryRadius + 30 and activeAttack(killerChar) then
-                    local contact = timeToContact(myRoot, killerRoot, config.ParryRadius)
-                    if (distance <= 7 or contact <= lead) and ExecuteParry(killerRoot) then
-                        return
+                if distance <= config.ParryRadius + 30 then
+                    local track = activeAttack(killerChar)
+                    local elapsed, hitAt
+                    if track then
+                        elapsed = track.TimePosition
+                        hitAt = track.Length > 0 and math.clamp(track.Length * 0.42, 0.18, 0.6) or 0.3
+                    elseif attackHint and attackHint.root == killerRoot and os.clock() - attackHint.at < 0.7 then
+                        elapsed = os.clock() - attackHint.at
+                        hitAt = 0.3
+                    end
+                    if elapsed then
+                        local contact = timeToContact(myRoot, killerRoot, config.ParryRadius)
+                        if elapsed + lead >= hitAt and contact <= lead + 0.05 and ExecuteParry(killerRoot) then
+                            attackHint = nil
+                            return
+                        end
                     end
                 end
             end
@@ -2375,248 +2388,17 @@ do
         end))
     end
 
-    local function fn16(arg, arg2, arg3)
-        table.insert(_G.MX.LowGFX.Saved, {obj = arg, kind = arg2, extra = arg3})
-    end
-
-    local function isOurs(inst)
-        local node = inst
-        while node and node ~= workspace and node ~= game do
-            if string.sub(node.Name, 1, 5) == "MXHUB" then
-                return true
-            end
-            node = node.Parent
-        end
-        return false
-    end
-
-    local function inAvatar(inst)
-        local model = inst:FindFirstAncestorWhichIsA("Model")
-        while model and model ~= workspace do
-            if model:FindFirstChildOfClass("Humanoid") then
-                return true
-            end
-            local parent = model.Parent
-            model = parent and parent:FindFirstAncestorWhichIsA("Model")
-        end
-        return false
-    end
-
-    LowGFX_ProcessOne = function(arg)
-        if not _G.MX.LowGFX.Enabled or not arg then
-            return
-        end
-        local lowGFX = _G.MX.LowGFX
-
-        local isEffect = arg:IsA("ParticleEmitter") or arg:IsA("Smoke") or arg:IsA("Explosion") or arg:IsA("Sparkles") or arg:IsA("Fire")
-            or arg:IsA("Trail") or arg:IsA("Beam") or arg:IsA("Light")
-
-        if isEffect then
-            if lowGFX.Particles and arg.Enabled ~= false and not isOurs(arg) then
-                fn16(arg, "Particle", true)
-                arg.Enabled = false
-            end
-            return
-        end
-
-        if arg:IsA("ForceField") then
-            if arg.Visible then
-                fn16(arg, "Visible", true)
-                arg.Visible = false
-            end
-            return
-        end
-
-        if lowGFX.VisualEffects and (arg:IsA("BloomEffect") or arg:IsA("BlurEffect") or arg:IsA("DepthOfFieldEffect") or arg:IsA("SunRaysEffect") or arg:IsA("ColorCorrectionEffect")) and arg.Enabled ~= false then
-            fn16(arg, "VFX", true)
-            arg.Enabled = false
-            return
-        end
-
-        if lowGFX.Sky and (arg:IsA("Sky") or arg:IsA("Atmosphere") or arg:IsA("Clouds")) then
-            fn16(arg, "Detach", arg.Parent)
-            arg.Parent = nil
-            return
-        end
-
-        local isPart = arg:IsA("BasePart")
-        local isSkin = arg:IsA("Decal") or arg:IsA("Texture") or arg:IsA("SpecialMesh") or arg:IsA("SurfaceAppearance")
-        if not (isPart or isSkin) or isOurs(arg) or inAvatar(arg) then
-            return
-        end
-
-        if lowGFX.Parts and isPart and arg.Material ~= Enum.Material.SmoothPlastic then
-            fn16(arg, "Part", arg.Material)
-            arg.Material = Enum.Material.SmoothPlastic
-        end
-
-        if lowGFX.Textures then
-            if (arg:IsA("Decal") or arg:IsA("Texture")) and arg.Texture ~= "" then
-                fn16(arg, "Texture", arg.Texture)
-                arg.Texture = ""
-            elseif arg:IsA("MeshPart") and arg.TextureID ~= "" then
-                fn16(arg, "MeshTexture", arg.TextureID)
-                arg.TextureID = ""
-            elseif arg:IsA("SpecialMesh") and arg.TextureId ~= "" then
-                fn16(arg, "MeshTexture", arg.TextureId)
-                arg.TextureId = ""
-            elseif arg:IsA("SurfaceAppearance") then
-                fn16(arg, "Detach", arg.Parent)
-                arg.Parent = nil
-            end
-        end
-
-        if lowGFX.Parts and isPart and arg.CastShadow then
-            fn16(arg, "Shadow", true)
-            arg.CastShadow = false
-        end
-    end
-
     ApplyLowGFX = function()
-        if not _G.MX.LowGFX.Enabled then
-            return
-        end
-        local tbl6 = {workspace, game:GetService("Lighting")}
-        local v4, v5, v6 = ipairs(tbl6)
-        local v7 = v6
-        local v8 = v4
-        local v9 = v5
-
-        while true do
-            local v10, v11 = v8(v9, v7)
-            if v10 == nil then
-                break
-            end
-            local descendants = v11:GetDescendants()
-
-            for i, descendant in ipairs(descendants) do
-                if i % 250 == 0 then
-                    task.wait()
-                end
-
-                LowGFX_ProcessOne(descendant)
-            end
-
-            v7 = v10
-        end
-    end
-
-    RestoreLowGFX = function()
-        for i, v4 in ipairs(_G.MX.LowGFX.Saved) do
-            local obj = v4.obj
-
-            if v4.kind == "Detach" then
-                pcall(function()
-                    obj.Parent = v4.extra
-                end)
-            elseif obj and obj.Parent then
-                pcall(function()
-                    if v4.kind == "Part" then
-                        obj.Material = v4.extra
-                    elseif v4.kind == "Texture" then
-                        obj.Texture = v4.extra
-                    elseif v4.kind == "MeshTexture" then
-                        if obj:IsA("MeshPart") then
-                            obj.TextureID = v4.extra
-                        else
-                            obj.TextureId = v4.extra
-                        end
-                    elseif v4.kind == "Shadow" then
-                        obj.CastShadow = v4.extra
-                    elseif v4.kind == "Visible" then
-                        obj.Visible = v4.extra
-                    else
-                        obj.Enabled = v4.extra
-                    end
-                end)
-            end
-        end
-
-        table.clear(_G.MX.LowGFX.Saved)
-    end
-
-    local skyDome, skyFollow, savedLighting
-
-    local function setBlueSky(on)
-        local lighting = game:GetService("Lighting")
-        if skyFollow then
-            skyFollow:Disconnect()
-            skyFollow = nil
-        end
-        if skyDome then
-            skyDome:Destroy()
-            skyDome = nil
-        end
-        if on then
-            savedLighting = savedLighting or {
-                GlobalShadows = lighting.GlobalShadows,
-                FogEnd = lighting.FogEnd,
-                Ambient = lighting.Ambient,
-                OutdoorAmbient = lighting.OutdoorAmbient,
-                Brightness = lighting.Brightness,
-            }
-            lighting.GlobalShadows = false
-            lighting.FogEnd = 1e9
-            lighting.Ambient = Color3.fromRGB(170, 170, 170)
-            lighting.OutdoorAmbient = Color3.fromRGB(170, 170, 170)
-            lighting.Brightness = 2
-            skyDome = Instance.new("Part")
-            skyDome.Name = "MXHUB_SkyDome"
-            skyDome.Anchored = true
-            skyDome.CanCollide = false
-            skyDome.CanTouch = false
-            skyDome.CanQuery = false
-            skyDome.CastShadow = false
-            skyDome.Material = Enum.Material.Neon
-            skyDome.Color = Color3.fromRGB(90, 185, 255)
-            skyDome.Size = Vector3.new(1800, 1800, 1800)
-            local mesh = Instance.new("SpecialMesh")
-            mesh.MeshType = Enum.MeshType.Sphere
-            mesh.Scale = Vector3.new(-1, 1, 1)
-            mesh.Parent = skyDome
-            skyDome.Parent = workspace
-            skyFollow = MXTrack(RunService.RenderStepped:Connect(function()
-                local cam = workspace.CurrentCamera
-                if cam and skyDome then
-                    skyDome.CFrame = CFrame.new(cam.CFrame.Position)
-                end
-            end))
-        elseif savedLighting then
-            for key, value in pairs(savedLighting) do
-                lighting[key] = value
-            end
-            savedLighting = nil
+        if _G.MX.LowGfx then
+            _G.MX.LowGfx.rescan()
         end
     end
 
     ToggleLowGFX = function(enabled)
         _G.MX.LowGFX.Enabled = enabled
-        setBlueSky(enabled)
-
-        if enabled then
-            task.spawn(ApplyLowGFX)
-
-        else
-            RestoreLowGFX()
-
+        if _G.MX.LowGfx then
+            _G.MX.LowGfx.toggle(enabled)
         end
-    end
-
-    lib.API.Track(function()
-        setBlueSky(false)
-        RestoreLowGFX()
-    end)
-
-    if not _G.MX.LowGFX.StreamConn then
-        _G.MX.LowGFX.StreamConn = MXTrack(workspace.DescendantAdded:Connect(function(descendant)
-            if not _G.MX.LowGFX.Enabled then
-                return
-            end
-
-            task.defer(function()
-                LowGFX_ProcessOne(descendant)
-            end)
-        end))
     end
 
     CreateSpectatorUI = function()
@@ -2779,14 +2561,10 @@ do
             ReapplyPerformanceDelayed()
 
             if _G.MX.LowGFX.Enabled then
-                table.clear(_G.MX.LowGFX.Saved)
                 task.wait(1.5)
                 ApplyLowGFX()
                 task.wait(2.5)
-
-                if _G.MX.LowGFX.Enabled then
-                    ApplyLowGFX()
-                end
+                ApplyLowGFX()
             end
         end
     end))
@@ -3242,7 +3020,7 @@ do
                     local lead = st.dt * 1.5 + 0.01
                     local inWindow = rel >= lo and rel <= hi
                     local reachable = rel >= lo - 6 and rel <= hi + 34
-                    if inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
+                    if mode == "Instant" or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
                         st.fired = true
                         _G.MX.State.busy = true
                         task.spawn(function()
@@ -3527,6 +3305,7 @@ do
             if sample and sample.vel and sample.age and os.clock() - sample.age < 0.3 then
                 flatVel = Vector3.new(sample.vel.X, 0, sample.vel.Z)
             end
+            flatVel = flatVel * math.clamp(_G.MX.AimConfig.Veil_LeadMultiplier or 1, 0, 3)
             local vy = airborne and vel.Y or 0
             local worldG = workspace.Gravity
             local renderedAt = model:GetAttribute("VeilRenderedAt")
@@ -5106,6 +4885,37 @@ do
                 end
             end
         end
+
+        local meter = v6:FindFirstChild("Meter")
+        if arg.bar then
+            if not meter then
+                meter = Instance.new("Frame")
+                meter.Name = "Meter"
+                meter.AnchorPoint = Vector2.new(0.5, 0)
+                meter.Position = UDim2.new(0.5, 0, 1, 2)
+                meter.Size = UDim2.fromOffset(72, 5)
+                meter.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+                meter.BackgroundTransparency = 0.25
+                meter.BorderSizePixel = 0
+                meter.Parent = v6
+                local meterCorner = Instance.new("UICorner")
+                meterCorner.CornerRadius = UDim.new(1, 0)
+                meterCorner.Parent = meter
+                local fill = Instance.new("Frame")
+                fill.Name = "Fill"
+                fill.BorderSizePixel = 0
+                fill.Size = UDim2.fromScale(0, 1)
+                fill.Parent = meter
+                local fillCorner = Instance.new("UICorner")
+                fillCorner.CornerRadius = UDim.new(1, 0)
+                fillCorner.Parent = fill
+            end
+            local fill = meter:FindFirstChild("Fill")
+            fill.BackgroundColor3 = arg.barColor or arg.color or Color3.new(1, 1, 1)
+            fill.Size = UDim2.fromScale(math.clamp(arg.bar, 0, 1), 1)
+        elseif meter then
+            meter:Destroy()
+        end
     end
 
     local function fn29()
@@ -6324,6 +6134,12 @@ do
                             tbl8.color = killer2
                             tbl8.icon = v22
                             tbl8.offsetY = 4
+                            local hum = character2:FindFirstChildOfClass("Humanoid")
+                            if hum and hum.MaxHealth > 0 then
+                                local ratio = hum.Health / hum.MaxHealth
+                                tbl8.bar = ratio
+                                tbl8.barColor = Color3.fromRGB(255, 60, 60):Lerp(Color3.fromRGB(70, 255, 110), ratio)
+                            end
                             v27(character2, str, tbl8)
                         end
                     else
@@ -6458,6 +6274,8 @@ do
                                 name = "GEN",
                                 infoRich = string.format("<font color=\"%s\">%s</font>", "#FF8000", str),
                                 color = generator2,
+                                bar = v5 / 100,
+                                barColor = Color3.fromRGB(255, 190, 40):Lerp(Color3.fromRGB(60, 255, 190), math.clamp(v5 / 100, 0, 1)),
                                 icon = nil,
                                 offsetY = n4,
                                 noSeparator = true,
@@ -8609,7 +8427,7 @@ do
 
 MX.run("AutoDisarm", {CollectionService = CollectionService, GetRole = function(...) return GetRole(...) end, ReplicatedStorage = ReplicatedStorage, TrapCard = TrapCard, lib = lib, localPlayer = localPlayer})
 
-    GenCard:AddDropdown("Mode", {"Perfect", "Normal", "Random"}, false, function(skillCheckMode)
+    GenCard:AddDropdown("Mode", {"Perfect", "Normal", "Instant"}, false, function(skillCheckMode)
         _G.MX.Auto.SkillCheckMode = skillCheckMode
         _G.MX.State.RandomMode_IsNormal = false
     end, {Flag = "SkillCheckMode"})
@@ -8648,6 +8466,10 @@ _G.MX.AimConfig.Veil_Direct = true
 local v19 = VeilCard:AddToggle("Silent Aim Veil", false, function(aimSilentVeilV2)
     _G.MX.AimConfig.Aim_SilentVeilV2 = aimSilentVeilV2
 end)
+
+VeilCard:AddSlider("Veil Lead", 0, 3, 1, function(value)
+    _G.MX.AimConfig.Veil_LeadMultiplier = value
+end, {Increment = 0.1, Flag = "VeilLead"})
 
 local v21 = KillerAbilityCard:AddToggle("Anti Blind", false, function(antiBlindEnabled)
     _G.MX.AntiBlindEnabled = antiBlindEnabled
@@ -8819,8 +8641,9 @@ end, {Flag = "EspHookCount"})
 
 MX.run("KillerESP", {EspMasterCard = EspMasterCard, Players = Players, RunService = RunService, lib = lib, localPlayer = localPlayer})
 
-local RadarCard = EspPage:CreateSection("Radar", "radar")
-MX.run("EspPlus", {RadarCard = RadarCard, Players = Players, RunService = RunService, localPlayer = localPlayer, GetGenerators = function() return tbl4.Generators end})
+local PointerCard = EspPage:CreateSection("Pointer", "navigation")
+MX.run("LowGfx", {RunService = RunService, lib = lib})
+MX.run("EspPlus", {PointerCard = PointerCard, Players = Players, RunService = RunService, localPlayer = localPlayer, GetGenerators = function() return tbl4.Generators end})
 local v46 = EspPage:CreateSection("World Effects", "flashlight")
 PerfCard = v46
 
