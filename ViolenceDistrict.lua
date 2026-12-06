@@ -2969,7 +2969,7 @@ do
                     local lead = st.dt * 1.5 + 0.01
                     local inWindow = rel >= lo and rel <= hi
                     local reachable = rel >= lo - 6 and rel <= hi + 34
-                    local settled = now - st.born >= 0.35
+                    local settled = now - st.born >= 0.1
                     if (instant and settled) or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
                         st.fired = true
                         st.firedAt = now
