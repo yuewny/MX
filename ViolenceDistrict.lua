@@ -923,7 +923,7 @@ do
         ParrySafety = false,
         ParryAggressive = false,
         ParryCircle = true,
-        ParryRadius = 15,
+        ParryRadius = 10,
         ParryFace = 0.35,
         AutoCrouch = false,
         Ignored_Skills = {},
@@ -1684,143 +1684,6 @@ do
     end
 
     Players.PlayerAdded:Connect(SetupPlayerParry)
-
-    local function livePing()
-        local ok, ms = pcall(function()
-            return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
-        end)
-        return ok and math.clamp(ms / 1000, 0.02, 0.4) or 0.08
-    end
-
-    local function activeAttack(character)
-        local humanoid = character:FindFirstChildOfClass("Humanoid")
-        local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
-        if not animator then
-            return nil
-        end
-        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-            local animation = track.Animation
-            local id = animation and animation.AnimationId:match("%d+")
-            local known = id and tbl5[id] and not CROUCH_DODGE[id]
-            if known or attackByName(track.Name) then
-                if track.Length <= 0 or track.TimePosition < track.Length * 0.65 then
-                    return track
-                end
-            end
-        end
-        return nil
-    end
-
-    local function timeToContact(myRoot, killerRoot, reach)
-        local offset = myRoot.Position - killerRoot.Position
-        local distance = offset.Magnitude
-        if distance <= reach then
-            return 0
-        end
-        local closing = (killerRoot.AssemblyLinearVelocity - myRoot.AssemblyLinearVelocity):Dot(offset.Unit)
-        if closing <= 1 then
-            return math.huge
-        end
-        return (distance - reach) / closing
-    end
-
-    local ATTACK_WORDS = {"attack", "swing", "slash", "lunge", "strike", "chop", "stab", "windup", "leap", "dash"}
-    local function attackRemote(name)
-        name = string.lower(name)
-        if string.find(name, "vm", -2, true) or string.find(name, "done", 1, true) or string.find(name, "after", 1, true) or string.find(name, "lock", 1, true) then
-            return false
-        end
-        for _, word in ipairs(ATTACK_WORDS) do
-            if string.find(name, word, 1, true) then
-                return true
-            end
-        end
-        return false
-    end
-
-    local function onAttackRemote(...)
-        local config = _G.MX.ParryConfig
-        if not config.AutoParry or _G.MX.State.ParryCooldown then
-            return
-        end
-        local character = localPlayer.Character
-        local myRoot = character and character:FindFirstChild("HumanoidRootPart")
-        if not myRoot or IsDowned(character) or not IsSafeToParry(character) then
-            return
-        end
-        local best, bestDistance = nil, config.ParryRadius + 12
-        for _, player in ipairs(Players:GetPlayers()) do
-            local killerRoot = player ~= localPlayer and IsKiller(player) and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if killerRoot then
-                local distance = (killerRoot.Position - myRoot.Position).Magnitude
-                if distance <= bestDistance then
-                    best, bestDistance = killerRoot, distance
-                end
-            end
-        end
-        if best and (timeToContact(myRoot, best, config.ParryRadius) <= livePing() + 0.15) then
-            ExecuteParry(best)
-        end
-    end
-
-    local watchedRemotes = {}
-    local function watchRemote(remote)
-        if remote:IsA("RemoteEvent") and not watchedRemotes[remote] and attackRemote(remote.Name) then
-            watchedRemotes[remote] = true
-            MXTrack(remote.OnClientEvent:Connect(onAttackRemote))
-        end
-    end
-
-    task.spawn(function()
-        local remotes = ReplicatedStorage:WaitForChild("Remotes", 20)
-        if not remotes then
-            return
-        end
-        for _, folderName in ipairs({"Attacks", "Killers"}) do
-            local folder = remotes:WaitForChild(folderName, 10)
-            if folder then
-                for _, remote in ipairs(folder:GetDescendants()) do
-                    watchRemote(remote)
-                end
-                MXTrack(folder.DescendantAdded:Connect(watchRemote))
-            end
-        end
-    end)
-
-    local ultimateNext = 0
-    local function ultimateStep()
-        local config = _G.MX.ParryConfig
-        if not config.AutoParry or _G.MX.State.ParryCooldown then
-            return
-        end
-        local character = localPlayer.Character
-        local myRoot = character and character:FindFirstChild("HumanoidRootPart")
-        if not myRoot or IsDowned(character) or not IsSafeToParry(character) then
-            return
-        end
-        local lead = livePing() * 0.5 + 0.06
-        for _, player in ipairs(Players:GetPlayers()) do
-            local killerChar = player ~= localPlayer and player.Character
-            local killerRoot = killerChar and killerChar:FindFirstChild("HumanoidRootPart")
-            if killerRoot and IsKiller(player) then
-                local distance = (killerRoot.Position - myRoot.Position).Magnitude
-                if distance <= config.ParryRadius + 30 and activeAttack(killerChar) then
-                    local contact = timeToContact(myRoot, killerRoot, config.ParryRadius)
-                    local facing = distance <= 7 or killerRoot.CFrame.LookVector:Dot((myRoot.Position - killerRoot.Position).Unit) > 0.15
-                    if facing and (distance <= 7 or contact <= lead) and ExecuteParry(killerRoot) then
-                        return
-                    end
-                end
-            end
-        end
-    end
-
-    MXTrack(RunService.Heartbeat:Connect(function()
-        if _G.MX.ParryConfig.AutoParry and os.clock() >= ultimateNext then
-            ultimateNext = os.clock() + 0.02
-            pcall(ultimateStep)
-        end
-    end))
 
     UpdateCustomParryGUI = function(arg)
         if not _G.MX.AutoParryCustom.Gui then
@@ -3095,7 +2958,7 @@ do
                     local lead = st.dt * 1.5 + 0.01
                     local inWindow = rel >= lo and rel <= hi
                     local reachable = rel >= lo - 6 and rel <= hi + 34
-                    local settled = now - st.born >= 0.4
+                    local settled = now - st.born >= 0.35
                     if (mode == "Instant" and settled) or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
                         st.fired = true
                         _G.MX.State.busy = true
@@ -5939,30 +5802,58 @@ do
                     local billboardGui = Instance.new("BillboardGui")
                     v5 = billboardGui
                     billboardGui.Name = "KillerWarn"
-                    billboardGui.Size = UDim2.new(0, 30, 0, 30)
+                    billboardGui.Size = UDim2.fromOffset(46, 46)
                     billboardGui.AlwaysOnTop = true
-                    billboardGui.StudsOffset = Vector3.new(0, 4, 0)
+                    billboardGui.StudsOffset = Vector3.new(0, 4.4, 0)
                     billboardGui.Parent = humanoidRootPart
+
+                    local badge = Instance.new("Frame")
+                    badge.Name = "Badge"
+                    badge.AnchorPoint = Vector2.new(0.5, 0.5)
+                    badge.Position = UDim2.fromScale(0.5, 0.5)
+                    badge.Size = UDim2.fromOffset(28, 28)
+                    badge.Rotation = 45
+                    badge.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+                    badge.BackgroundTransparency = 0.15
+                    badge.BorderSizePixel = 0
+                    badge.Parent = billboardGui
+
+                    local corner = Instance.new("UICorner")
+                    corner.CornerRadius = UDim.new(0, 7)
+                    corner.Parent = badge
+
+                    local stroke = Instance.new("UIStroke")
+                    stroke.Name = "Stroke"
+                    stroke.Thickness = 2.5
+                    stroke.Parent = badge
+
+                    local scale = Instance.new("UIScale")
+                    scale.Parent = badge
+
                     local textLabel = Instance.new("TextLabel")
                     textLabel.Name = "WarnText"
-                    textLabel.Size = UDim2.new(1, 0, 1, 0)
+                    textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+                    textLabel.Position = UDim2.fromScale(0.5, 0.5)
+                    textLabel.Size = UDim2.fromOffset(28, 28)
+                    textLabel.Rotation = -45
                     textLabel.BackgroundTransparency = 1
-                    textLabel.TextScaled = true
-                    textLabel.TextStrokeTransparency = 0
                     textLabel.Font = Enum.Font.GothamBlack
-                    textLabel.Parent = billboardGui
+                    textLabel.TextSize = 20
+                    textLabel.Parent = badge
                 end
 
-                local warnText = v5:FindFirstChild("WarnText")
+                local badge = v5:FindFirstChild("Badge")
+                local warnText = badge and badge:FindFirstChild("WarnText")
+                local stroke = badge and badge:FindFirstChild("Stroke")
+                local scale = badge and badge:FindFirstChildOfClass("UIScale")
 
                 if warnText then
-                    if huge <= 40 then
-                        warnText.Text = "!!"
-                        warnText.TextColor3 = Color3.fromRGB(255, 0, 0)
-                    else
-                        warnText.Text = "!"
-                        warnText.TextColor3 = Color3.fromRGB(255, 255, 0)
-                    end
+                    local close = huge <= 40
+                    local tone = close and Color3.fromRGB(255, 70, 80) or Color3.fromRGB(255, 200, 60)
+                    warnText.Text = close and "!!" or "!"
+                    warnText.TextColor3 = tone
+                    stroke.Color = tone
+                    scale.Scale = close and 1.12 or 1
                 end
             elseif killerWarn then
                 killerWarn:Destroy()
@@ -8521,7 +8412,7 @@ do
         cfg.AutoParry = on
         _G.MX.AutoParryCustom.IsActive = on
     end, {Flag = "AutoParry"})
-    PS:AddSlider("Parry Radius", 5, 25, 15, function(value)
+    PS:AddSlider("Parry Radius", 5, 25, 10, function(value)
         _G.MX.ParryConfig.ParryRadius = value
     end, {Increment = 1, Flag = "AutoParryRadius"})
 end
