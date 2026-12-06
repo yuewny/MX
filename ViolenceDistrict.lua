@@ -7758,7 +7758,6 @@ do
     AbilityCard = buildSection(S_Page, "Survivor Ability", "flame")
     FakePerksCard = buildSection(S_Page, "Fake Perks", "star")
     SurvivorHealCard = buildSection(S_Page, "Heal", "heart-pulse")
-    ShieldCard = buildSection(S_Page, "Riot Shield", "shield")
     PistolSection = buildSection(S_Page, "TOF", "crosshair")
 
     KillerAimbotCard = buildSection(K_Page, "Melee Aimbot", "swords")
@@ -8359,7 +8358,7 @@ local v3 = AbilityCard:AddToggle("No Fall Damage", false, function(arg)
     setNoFall(arg)
 end, {Flag = "NoFallDamage"})
 
-MX.run("Extras", {Players = Players, ReplicatedStorage = ReplicatedStorage, localPlayer = localPlayer, FakePerksCard = FakePerksCard, ShieldCard = ShieldCard, UserCard = UserCard})
+MX.run("Extras", {Players = Players, ReplicatedStorage = ReplicatedStorage, localPlayer = localPlayer, FakePerksCard = FakePerksCard, UserCard = UserCard})
 
 MX.run("Heal", {CollectionService = CollectionService, Players = Players, ReplicatedStorage = ReplicatedStorage, SurvivorHealCard = SurvivorHealCard, localPlayer = localPlayer})
 
