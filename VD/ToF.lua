@@ -27,6 +27,43 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
         TargetBody = "Torso",
     }
 
+    local tracks = setmetatable({}, {__mode = "k"})
+    local lastTarget = nil
+    local lastShot = nil
+
+    local function sampleTargets()
+        if str ~= "Killer" and str ~= "Survivors" then
+            return
+        end
+        local now = os.clock()
+        for _, player in ipairs(Players:GetPlayers()) do
+            local character = player ~= localPlayer and player.Team and player.Team.Name == str and player.Character
+            local body = character and (character:FindFirstChild(tbl9.TargetBody) or character:FindFirstChild("HumanoidRootPart"))
+            if body then
+                local track = tracks[body]
+                if track then
+                    local dt = now - track.time
+                    if dt > 0.001 then
+                        local raw = (body.Position - track.position) / dt
+                        track.velocity = raw.Magnitude > 90 and Vector3.zero or track.velocity:Lerp(raw, 0.35)
+                    end
+                    track.position, track.time = body.Position, now
+                else
+                    tracks[body] = {position = body.Position, time = now, velocity = Vector3.zero}
+                end
+            end
+        end
+    end
+
+    local function targetVelocity(part)
+        local track = tracks[part]
+        local velocity = track and track.velocity or Vector3.zero
+        if Vector3.new(velocity.X, 0, velocity.Z).Magnitude < 1 then
+            velocity = part.AssemblyLinearVelocity
+        end
+        return Vector3.new(velocity.X, 0, velocity.Z)
+    end
+
     getGunObject = function()
         local character = localPlayer.Character
         if not character then
@@ -156,16 +193,17 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
             if not ignoreWalls and not isTargetVisible(n3, position2, arg2) then
                 return nil, nil, nil, nil
             end
+            lastTarget = arg
             if tbl9.Lead > 0 then
                 local pingSeconds = _G.MX.VeilPing
                 if type(pingSeconds) ~= "number" or pingSeconds <= 0 then
                     pingSeconds = 0.08
                 end
-                local seconds = math.clamp(pingSeconds + 0.1, 0.1, 0.45) * tbl9.Lead
-                local velocity = arg.AssemblyLinearVelocity
-                local shift = Vector3.new(velocity.X, 0, velocity.Z) * seconds
-                if shift.Magnitude > 12 then
-                    shift = shift.Unit * 12
+                local flight = (position2 - humanoidRootPart.Position).Magnitude / 800
+                local seconds = math.clamp(pingSeconds + 0.1 + flight, 0.1, 0.5) * tbl9.Lead
+                local shift = targetVelocity(arg) * seconds
+                if shift.Magnitude > 14 then
+                    shift = shift.Unit * 14
                 end
                 position2 = position2 + shift
             end
@@ -354,6 +392,9 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
 
         connection2 = MXTrack(RunService.Heartbeat:Connect(function()
             local character = localPlayer.Character
+            if flag4 then
+                sampleTargets()
+            end
             if flag4 and character and character:GetAttribute("Aiming") == true then
                 local v34, v35, v36, v37 = getTargetPosition()
 
@@ -646,6 +687,30 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
     local ToF = {remote = fire}
     _G.MX.ToF = ToF
 
+    local bulletRemote = fire.Parent and fire.Parent:FindFirstChild("VisualizeBullet")
+
+    if bulletRemote then
+        MXTrack(bulletRemote.OnClientEvent:Connect(function(origin, finish, _, _, gun)
+            local shot = lastShot
+            local character = localPlayer.Character
+            if not shot or not shot.body.Parent or os.clock() - shot.time > 1.5 or typeof(origin) ~= "Vector3" or typeof(finish) ~= "Vector3" then
+                return
+            end
+            if typeof(gun) ~= "Instance" or not character or not gun:IsDescendantOf(character) then
+                return
+            end
+            local segment = finish - origin
+            local length = segment.Magnitude
+            if length < 0.1 then
+                return
+            end
+            local along = math.clamp((shot.body.Position - origin):Dot(segment) / (length * length), 0, 1)
+            local miss = (origin + segment * along - shot.body.Position).Magnitude
+            warn(string.format("[MXHUB] ToF jarak %.1f | gerak %.1f | meleset %.1f", shot.distance, shot.speed, miss))
+            lastShot = nil
+        end))
+    end
+
     function ToF.onFire(item, look, step)
         if not flag4 or typeof(item) ~= "Instance" then
             return nil
@@ -656,6 +721,14 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
         end
         local character = localPlayer.Character
         local root = character and character:FindFirstChild("HumanoidRootPart")
+        if root and lastTarget and lastTarget.Parent then
+            lastShot = {
+                time = os.clock(),
+                body = lastTarget,
+                distance = (lastTarget.Position - root.Position).Magnitude,
+                speed = targetVelocity(lastTarget).Magnitude,
+            }
+        end
         if root and not character:GetAttribute("IsCarried") then
             pcall(function()
                 root.CFrame = CFrame.lookAt(root.Position, root.Position + Vector3.new(unit.X, 0, unit.Z))
