@@ -788,6 +788,93 @@ do
         return N
     end)()
 
+    do
+        local actions, actionsScan = nil, 0
+        local function findActions(character)
+            if actions and rawget(actions, "character") == character and type(rawget(actions, "state")) == "table" then
+                return actions
+            end
+            actions = nil
+            if type(getgc) ~= "function" or os.clock() - actionsScan < 1 then
+                return nil
+            end
+            actionsScan = os.clock()
+            for _, obj in ipairs(getgc(true)) do
+                if type(obj) == "table" and rawget(obj, "character") == character and type(rawget(obj, "state")) == "table"
+                    and rawget(obj, "prompts") ~= nil and rawget(obj, "humanoidRootPart") ~= nil and rawget(obj, "script") ~= nil then
+                    actions = obj
+                    return obj
+                end
+            end
+            return nil
+        end
+
+        function _G.MX.IsRepairing()
+            local character = localPlayer.Character
+            local gate = character and character:FindFirstChild("CheckInterractable")
+            return gate ~= nil and gate:GetAttribute("isRepairing") == true
+        end
+
+        function _G.MX.LeaveGen()
+            local character = localPlayer.Character
+            local gate = character and character:FindFirstChild("CheckInterractable")
+            if not (gate and gate:GetAttribute("isRepairing") == true) then
+                return false
+            end
+            local root = character:FindFirstChild("HumanoidRootPart")
+            local humanoid = character:FindFirstChildOfClass("Humanoid")
+            local obj = findActions(character)
+            local stopped = false
+            if obj then
+                stopped = pcall(function()
+                    obj:stopRepair()
+                end)
+            end
+            if not stopped or gate:GetAttribute("isRepairing") == true then
+                local point = obj and obj.state and obj.state.currentRepairPoint
+                if not point and root then
+                    local bestDist = 20
+                    for _, candidate in ipairs(CollectionService:GetTagged("GeneratorPoint")) do
+                        if candidate:IsA("BasePart") then
+                            local dist = (candidate.Position - root.Position).Magnitude
+                            if dist < bestDist then
+                                point, bestDist = candidate, dist
+                            end
+                        end
+                    end
+                end
+                local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+                local generator = remotes and remotes:FindFirstChild("Generator")
+                local repairEvent = generator and generator:FindFirstChild("RepairEvent")
+                if point and repairEvent then
+                    pcall(function()
+                        repairEvent:FireServer(point, false, nil, gate:GetAttribute("RepairRequestId"), character)
+                    end)
+                end
+                pcall(function()
+                    gate:SetAttribute("isRepairing", false)
+                end)
+            end
+            if root and root.Parent then
+                pcall(function()
+                    CollectionService:RemoveTag(root, "doing action")
+                    root.Anchored = false
+                end)
+            end
+            if humanoid then
+                humanoid.AutoRotate = true
+            end
+            pcall(function()
+                local promptGui = playerGui:FindFirstChild("SkillCheckPromptGui")
+                local check = promptGui and promptGui:FindFirstChild("Check")
+                if check then
+                    check.Visible = false
+                end
+            end)
+            return true
+        end
+    end
+
     local tbl5 = {
         ["122812055447896"] = "Veil lunge",
         ["133963973694098"] = "Mayers Basic",
@@ -927,10 +1014,6 @@ do
                 return false
             end
 
-            if checkInterractable:GetAttribute("isRepairing") == true then
-                return false
-            end
-
             if checkInterractable:GetAttribute("isUnhooking") == true then
                 return false
             end
@@ -1049,12 +1132,12 @@ do
             return false
         end
         local root = character:FindFirstChild("HumanoidRootPart")
-        if root and CollectionService:HasTag(root, "doing action") then
+        if root and CollectionService:HasTag(root, "doing action") and not _G.MX.IsRepairing() then
             return false
         end
         local busy = character:FindFirstChild("CheckInterractable")
         if busy then
-            for _, name in ipairs({"isVaulting", "isSliding", "isDroppingPallet", "isRepairing", "isHealing", "isUnhooking", "isExiting"}) do
+            for _, name in ipairs({"isVaulting", "isSliding", "isDroppingPallet", "isHealing", "isUnhooking", "isExiting"}) do
                 if busy:GetAttribute(name) then
                     return false
                 end
@@ -1159,6 +1242,10 @@ do
     ExecuteParry = function(killerRoot)
         if _G.MX.State.ParryCooldown then
             return false
+        end
+
+        if _G.MX.LeaveGen then
+            pcall(_G.MX.LeaveGen)
         end
 
         local now = os.clock()
@@ -1843,7 +1930,7 @@ do
     _G.MX.State.busy = false
     _G.MX.State.RandomMode_IsNormal = false
     _G.MX.Connections = {SkillHeartbeat = nil}
-    _G.MX.Speed = {Enabled = false, Value = 1.9, Connection = nil, Loop = nil}
+    _G.MX.Speed = {Enabled = false, Percent = 6, Connection = nil, Loop = nil}
     _G.MX.AutoRun = {PC = false, Mobile = false, MobileThread = nil}
 
     tbl = {
@@ -3008,18 +3095,25 @@ do
                     local lead = st.dt * 1.5 + 0.01
                     local inWindow = rel >= lo and rel <= hi
                     local reachable = rel >= lo - 6 and rel <= hi + 34
-                    if inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
+                    if mode == "Instant" or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
                         st.fired = true
                         _G.MX.State.busy = true
+                        local instant = mode == "Instant"
                         task.spawn(function()
                             local attempts = 0
                             repeat
                                 line.Rotation = goal.Rotation + center
                                 fn24()
                                 attempts = attempts + 1
-                                task.wait(0.03)
-                            until not check.Visible or attempts >= (mode == "Instant" and 6 or 1)
-                            task.wait(0.08)
+                                if instant then
+                                    for _ = 1, 3 do
+                                        RunService.Heartbeat:Wait()
+                                    end
+                                else
+                                    task.wait(0.03)
+                                end
+                            until not check.Visible or attempts >= (instant and 2 or 1)
+                            task.wait(instant and 0.03 or 0.08)
                             _G.MX.State.busy = false
                         end)
                     end
@@ -7792,6 +7886,10 @@ do
     local v9 = MovementCard:AddToggle("Speed Boost", false, function(enabled)
         _G.MX.Speed.Enabled = enabled
     end, {Flag = "SpeedBoost"})
+
+    MovementCard:AddSlider("Speed Boost (%)", 1, 15, 6, function(percent)
+        _G.MX.Speed.Percent = percent
+    end, {Increment = 1, Flag = "SpeedBoostPercent"})
 
 
     UserCard = buildSection(M_Page, "Custom User", "contact")
