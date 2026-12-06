@@ -157,10 +157,11 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
                 return nil, nil, nil, nil
             end
             if tbl9.Lead > 0 then
-                local okPing, ms = pcall(function()
-                    return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
-                end)
-                local seconds = math.clamp((okPing and ms or 80) / 2000 + 0.08, 0.05, 0.3) * tbl9.Lead
+                local pingSeconds = _G.MX.VeilPing
+                if type(pingSeconds) ~= "number" or pingSeconds <= 0 then
+                    pingSeconds = 0.08
+                end
+                local seconds = math.clamp(pingSeconds / 2 + 0.08, 0.05, 0.3) * tbl9.Lead
                 local velocity = arg.AssemblyLinearVelocity
                 local shift = Vector3.new(velocity.X, 0, velocity.Z) * seconds
                 if shift.Magnitude > 7 then
