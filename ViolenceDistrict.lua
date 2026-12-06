@@ -541,7 +541,7 @@ local MX = {}
 do
     local BASE = "https://raw.githubusercontent.com/yuewny/MX/main/VD/"
     local FOLDER = "MXHUB/VD"
-    local NAMES = {"AssistFree", "AutoDisarm", "Emote", "Extras", "Heal", "KillerAbilities", "KillerESP", "LowGfx", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
+    local NAMES = {"AssistFree", "Avatar", "AutoDisarm", "Emote", "Extras", "Heal", "KillerAbilities", "KillerESP", "LowGfx", "ParryZone", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
     local results, pending = {}, {}
     local canFile = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
     if canFile and type(makefolder) == "function" and type(isfolder) == "function" then
@@ -1719,7 +1719,8 @@ do
                 local distance = (killerRoot.Position - myRoot.Position).Magnitude
                 if distance <= config.ParryRadius + 30 and activeAttack(killerChar) then
                     local contact = timeToContact(myRoot, killerRoot, config.ParryRadius)
-                    if (distance <= 7 or contact <= lead) and ExecuteParry(killerRoot) then
+                    local facing = distance <= 7 or killerRoot.CFrame.LookVector:Dot((myRoot.Position - killerRoot.Position).Unit) > 0.15
+                    if facing and (distance <= 7 or contact <= lead) and ExecuteParry(killerRoot) then
                         return
                     end
                 end
@@ -1842,7 +1843,7 @@ do
     _G.MX.State.busy = false
     _G.MX.State.RandomMode_IsNormal = false
     _G.MX.Connections = {SkillHeartbeat = nil}
-    _G.MX.Speed = {Enabled = false, Value = 1, Connection = nil, Loop = nil}
+    _G.MX.Speed = {Enabled = false, Value = 1.9, Connection = nil, Loop = nil}
     _G.MX.AutoRun = {PC = false, Mobile = false, MobileThread = nil}
 
     tbl = {
@@ -3007,36 +3008,17 @@ do
                     local lead = st.dt * 1.5 + 0.01
                     local inWindow = rel >= lo and rel <= hi
                     local reachable = rel >= lo - 6 and rel <= hi + 34
-                    if mode == "Instant" or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
+                    if inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
                         st.fired = true
                         _G.MX.State.busy = true
                         task.spawn(function()
-                            if mode == "Instant" then
-                                local holding = true
-                                local function pin()
-                                    if holding then
-                                        line.Rotation = goal.Rotation + center
-                                    end
-                                end
-                                local pinRender = RunService.RenderStepped:Connect(pin)
-                                local pinBeat = RunService.Heartbeat:Connect(pin)
-                                local pinStep = RunService.Stepped:Connect(pin)
-                                pin()
-                                RunService.RenderStepped:Wait()
-                                RunService.RenderStepped:Wait()
-                                fn24()
-                                local started = os.clock()
-                                while check.Visible and os.clock() - started < 0.4 do
-                                    RunService.Heartbeat:Wait()
-                                end
-                                holding = false
-                                pinRender:Disconnect()
-                                pinBeat:Disconnect()
-                                pinStep:Disconnect()
-                            else
+                            local attempts = 0
+                            repeat
                                 line.Rotation = goal.Rotation + center
                                 fn24()
-                            end
+                                attempts = attempts + 1
+                                task.wait(0.03)
+                            until not check.Visible or attempts >= (mode == "Instant" and 6 or 1)
                             task.wait(0.08)
                             _G.MX.State.busy = false
                         end)
@@ -4472,84 +4454,6 @@ do
     local n = 0
 
     MXTrack(RunService.Heartbeat:Connect(function()
-        if _G.MX.ParryConfig.ParryCircle and _G.MX.ParryConfig.AutoParry then
-            local character = localPlayer.Character
-            local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
-
-            if humanoidRootPart then
-                local ring = _G.MX.State.AutoParryAdornment
-                if not ring or ring.Parent ~= humanoidRootPart then
-                    if ring then ring:Destroy() end
-                    if _G.MX.State.AutoParryGlow then _G.MX.State.AutoParryGlow:Destroy() end
-                    ring = Instance.new("CylinderHandleAdornment")
-                    ring.Name = "AutoParryCircleESP"
-                    ring.Height = 0.04
-                    ring.Transparency = 0.25
-                    ring.Adornee = humanoidRootPart
-                    ring.ZIndex = 2
-                    ring.AlwaysOnTop = false
-                    ring.Parent = humanoidRootPart
-                    local glow = Instance.new("CylinderHandleAdornment")
-                    glow.Name = "AutoParryCircleGlow"
-                    glow.Height = 0.02
-                    glow.Adornee = humanoidRootPart
-                    glow.ZIndex = 1
-                    glow.AlwaysOnTop = false
-                    glow.Parent = humanoidRootPart
-                    local fill = Instance.new("CylinderHandleAdornment")
-                    fill.Name = "AutoParryCircleFill"
-                    fill.Height = 0.01
-                    fill.Adornee = humanoidRootPart
-                    fill.ZIndex = 0
-                    fill.AlwaysOnTop = false
-                    fill.Parent = humanoidRootPart
-                    _G.MX.State.AutoParryAdornment = ring
-                    _G.MX.State.AutoParryGlow = glow
-                    _G.MX.State.AutoParryFill = fill
-                    _G.MX.State.AutoParryColor = Color3.fromRGB(255, 255, 255)
-                end
-                local glow, fill = _G.MX.State.AutoParryGlow, _G.MX.State.AutoParryFill
-
-                local parryRadius = _G.MX.ParryConfig.ParryRadius
-                local now = os.clock()
-                local pulse = 0.5 + 0.5 * math.sin(now * 2.2)
-                local target
-                if _G.MX.State.ParryCooldown then
-                    target = Color3.fromRGB(255, 150, 40)
-                elseif _G.MX.ParryConfig.ParryAggressive then
-                    target = Color3.fromRGB(255, 70, 90)
-                else
-                    target = Color3.fromRGB(120, 200, 255)
-                end
-                local col = _G.MX.State.AutoParryColor:Lerp(target, 0.12)
-                _G.MX.State.AutoParryColor = col
-                local base = CFrame.new(0, -3, 0) * CFrame.Angles(math.rad(90), 0, 0)
-                ring.Radius = parryRadius
-                ring.InnerRadius = math.max(0.1, parryRadius - 0.22)
-                ring.CFrame = base
-                ring.Color3 = col
-                ring.Transparency = 0.18 + 0.12 * pulse
-                glow.Radius = parryRadius + 0.55
-                glow.InnerRadius = math.max(0.1, parryRadius - 0.55)
-                glow.CFrame = base
-                glow.Color3 = col
-                glow.Transparency = 0.82 - 0.1 * pulse
-                fill.Radius = parryRadius
-                fill.InnerRadius = 0
-                fill.CFrame = base
-                fill.Color3 = col
-                fill.Transparency = 0.94
-            elseif _G.MX.State.AutoParryAdornment then
-                for _, k in ipairs({"AutoParryAdornment", "AutoParryGlow", "AutoParryFill"}) do
-                    if _G.MX.State[k] then _G.MX.State[k]:Destroy() _G.MX.State[k] = nil end
-                end
-            end
-        elseif _G.MX.State.AutoParryAdornment then
-            for _, k in ipairs({"AutoParryAdornment", "AutoParryGlow", "AutoParryFill"}) do
-                if _G.MX.State[k] then _G.MX.State[k]:Destroy() _G.MX.State[k] = nil end
-            end
-        end
-
         if _G.MX.CameraFOV.Enabled then
             currentCamera.FieldOfView = _G.MX.CameraFOV.Value
         end
@@ -7855,7 +7759,7 @@ do
     FakePerksCard = buildSection(S_Page, "Fake Perks", "star")
     SurvivorHealCard = buildSection(S_Page, "Heal", "heart-pulse")
     ShieldCard = buildSection(S_Page, "Riot Shield", "shield")
-    PistolSection = buildSection(S_Page, "TOF", "target")
+    PistolSection = buildSection(S_Page, "TOF", "crosshair")
 
     KillerAimbotCard = buildSection(K_Page, "Melee Aimbot", "swords")
     VeilCard = buildSection(K_Page, "Silent Aim Killer", "scan-line")
@@ -7890,12 +7794,10 @@ do
         _G.MX.Speed.Enabled = enabled
     end, {Flag = "SpeedBoost"})
 
-    MovementCard:AddSlider("SpeedAmount", 0.1, 5, 1, function(value)
-        _G.MX.Speed.Value = value
-    end, {Increment = 0.1, Flag = "SpeedAmount"})
-
 
     UserCard = buildSection(M_Page, "Custom User", "contact")
+    local AvatarCard = buildSection(M_Page, "Avatar", "shirt")
+    MX.run("Avatar", {AvatarCard = AvatarCard, localPlayer = localPlayer})
 
     local ExtraCard = buildSection(M_Page, "Emote", "smile")
     MX.run("Emote", {ExtraCard = ExtraCard, lib = lib, localPlayer = localPlayer})
@@ -8478,10 +8380,6 @@ local v19 = VeilCard:AddToggle("Silent Aim Veil", false, function(aimSilentVeilV
     _G.MX.AimConfig.Aim_SilentVeilV2 = aimSilentVeilV2
 end)
 
-VeilCard:AddSlider("Veil Lead", 0, 3, 1, function(value)
-    _G.MX.AimConfig.Veil_LeadMultiplier = value
-end, {Increment = 0.1, Flag = "VeilLead"})
-
 local v21 = KillerAbilityCard:AddToggle("Anti Blind", false, function(antiBlindEnabled)
     _G.MX.AntiBlindEnabled = antiBlindEnabled
 end, {Flag = "AntiBlind"})
@@ -8521,7 +8419,7 @@ end, {Flag = "NoSlowdown"})
 MX.run("Perks", {K_Page = K_Page, ReplicatedStorage = ReplicatedStorage, S_Page = S_Page, localPlayer = localPlayer})
 
 do
-    local PS = S_Page:CreateSection("Auto Parry", "shield-check")
+    local PS = S_Page:CreateSection("Auto Parry", "sword")
     PS:AddToggle("Auto Parry", false, function(on)
         local cfg = _G.MX.ParryConfig
         cfg.AutoParry = on
@@ -8653,6 +8551,7 @@ end, {Flag = "EspHookCount"})
 MX.run("KillerESP", {EspMasterCard = EspMasterCard, Players = Players, RunService = RunService, lib = lib, localPlayer = localPlayer})
 
 MX.run("LowGfx", {RunService = RunService, lib = lib})
+MX.run("ParryZone", {Players = Players, RunService = RunService, localPlayer = localPlayer})
 local v46 = EspPage:CreateSection("World Effects", "flashlight")
 PerfCard = v46
 
