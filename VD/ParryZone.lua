@@ -7,7 +7,6 @@ local COLORS = {
     near = Color3.fromRGB(255, 190, 60),
     danger = Color3.fromRGB(255, 70, 80),
     cooldown = Color3.fromRGB(170, 170, 180),
-    stun = Color3.fromRGB(90, 255, 170),
 }
 local WARN_RANGE = 22
 
@@ -35,73 +34,6 @@ end
 local RING_WIDTH = 0.22
 local ring = cylinder("Ring", 1)
 
-local alert = Instance.new("BillboardGui")
-alert.Name = "MXHUB_ZoneAlert"
-alert.AlwaysOnTop = true
-alert.Size = UDim2.fromOffset(44, 44)
-alert.StudsOffset = Vector3.new(0, 4.4, 0)
-alert.Enabled = false
-alert.Parent = anchor
-
-local badge = Instance.new("Frame")
-badge.AnchorPoint = Vector2.new(0.5, 0.5)
-badge.Position = UDim2.fromScale(0.5, 0.5)
-badge.Size = UDim2.fromOffset(28, 28)
-badge.Rotation = 45
-badge.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
-badge.BackgroundTransparency = 0.15
-badge.BorderSizePixel = 0
-badge.Parent = alert
-
-local badgeCorner = Instance.new("UICorner")
-badgeCorner.CornerRadius = UDim.new(0, 7)
-badgeCorner.Parent = badge
-
-local badgeStroke = Instance.new("UIStroke")
-badgeStroke.Thickness = 2.5
-badgeStroke.Parent = badge
-
-local badgeScale = Instance.new("UIScale")
-badgeScale.Parent = badge
-
-local mark = Instance.new("TextLabel")
-mark.AnchorPoint = Vector2.new(0.5, 0.5)
-mark.Position = UDim2.fromScale(0.5, 0.5)
-mark.Size = UDim2.fromOffset(28, 28)
-mark.Rotation = -45
-mark.BackgroundTransparency = 1
-mark.Font = Enum.Font.GothamBlack
-mark.Text = "!"
-mark.TextSize = 22
-mark.Parent = badge
-
-local stunRings = {}
-local function stunRingFor(player)
-    local ringPart = stunRings[player]
-    if ringPart then
-        return ringPart
-    end
-    ringPart = Instance.new("CylinderHandleAdornment")
-    ringPart.Name = "MXHUB_StunRing"
-    ringPart.AlwaysOnTop = false
-    ringPart.Height = 0.05
-    ringPart.Radius = 3.4
-    ringPart.InnerRadius = 2.7
-    ringPart.Color3 = COLORS.stun
-    ringPart.CFrame = CFrame.Angles(math.rad(90), 0, 0)
-    ringPart.Parent = anchor
-    stunRings[player] = ringPart
-    return ringPart
-end
-
-local function dropStunRing(player)
-    local ringPart = stunRings[player]
-    if ringPart then
-        ringPart:Destroy()
-        stunRings[player] = nil
-    end
-end
-
 local floorParams = RaycastParams.new()
 floorParams.FilterType = Enum.RaycastFilterType.Exclude
 local floorY, floorAt = 0, 0
@@ -128,10 +60,6 @@ local function hide()
     end
     hidden = true
     anchor.Parent = nil
-    alert.Enabled = false
-    for player in pairs(stunRings) do
-        dropStunRing(player)
-    end
 end
 
 local color = COLORS.calm
@@ -151,16 +79,14 @@ connection = MXTrack(RunService.RenderStepped:Connect(function(delta)
     end
 
     local radius = config.ParryRadius
-    local nearest, nearestDistance
-    local seen = {}
+    local nearestDistance
     for _, player in ipairs(Players:GetPlayers()) do
         local killerRoot = player ~= localPlayer and isKiller(player) and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
         if killerRoot then
             local distance = (killerRoot.Position - root.Position).Magnitude
             if distance <= radius + WARN_RANGE then
-                seen[player] = {root = killerRoot, distance = distance}
                 if not nearestDistance or distance < nearestDistance then
-                    nearest, nearestDistance = player, distance
+                    nearestDistance = distance
                 end
             end
         end
@@ -184,35 +110,5 @@ connection = MXTrack(RunService.RenderStepped:Connect(function(delta)
     ring.CFrame = flat
     ring.Color3 = color
     ring.Transparency = 0
-
-    if nearestDistance then
-        local close = nearestDistance <= radius
-        local tone = _G.MX.State.ParryCooldown and COLORS.cooldown or (close and COLORS.danger or COLORS.near)
-        alert.Adornee = root
-        alert.Enabled = true
-        badgeStroke.Color = tone
-        mark.TextColor3 = tone
-        badgeScale.Scale = 1 + (close and 0.12 * math.sin(os.clock() * 9) or 0)
-    else
-        alert.Enabled = false
-    end
-
-    for player, info in pairs(seen) do
-        local killerCharacter = player.Character
-        local stunned = killerCharacter and (killerCharacter:GetAttribute("IsStunned") == true or killerCharacter:GetAttribute("Immobile") == true)
-        if stunned then
-            local ringPart = stunRingFor(player)
-            ringPart.Adornee = info.root
-            ringPart.CFrame = CFrame.new(0, -2.8, 0) * CFrame.Angles(math.rad(90), 0, 0)
-            ringPart.Transparency = 0.1 + 0.25 * (0.5 + 0.5 * math.sin(os.clock() * 8))
-        else
-            dropStunRing(player)
-        end
-    end
-    for player in pairs(stunRings) do
-        if not seen[player] then
-            dropStunRing(player)
-        end
-    end
 end))
 end
