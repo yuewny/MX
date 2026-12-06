@@ -2969,7 +2969,7 @@ do
                     local lead = st.dt * 1.5 + 0.01
                     local inWindow = rel >= lo and rel <= hi
                     local reachable = rel >= lo - 6 and rel <= hi + 34
-                    local settled = now - st.born >= 0.1
+                    local settled = now - st.born >= 0.5
                     if (instant and settled) or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
                         st.fired = true
                         st.firedAt = now
@@ -7448,67 +7448,49 @@ do
     end
 
     local function fn67(arg)
-        local humanoidRootPart = arg:FindFirstChild("HumanoidRootPart")
-        if not humanoidRootPart then
+        local oldLabel = arg:FindFirstChild("StunLabel")
+
+        if oldLabel then
+            oldLabel:Destroy()
+        end
+
+        CreateModernESP(arg, "StunLabel", {
+            name = "⚠ STUNNED",
+            color = Color3.fromRGB(255, 70, 80),
+            offsetY = 4,
+        })
+
+        local billboardGui = arg:FindFirstChild("StunLabel")
+
+        if not billboardGui then
             return nil
         end
-        local stunRingUI = humanoidRootPart:FindFirstChild("StunRingUI")
 
-        if stunRingUI then
-            stunRingUI:Destroy()
-        end
-
-        local billboardGui = Instance.new("BillboardGui")
-        billboardGui.Name = "StunRingUI"
-        billboardGui.Adornee = humanoidRootPart
-        billboardGui.AlwaysOnTop = true
-        billboardGui.Size = UDim2.fromOffset(220, 22)
-        billboardGui.StudsOffset = Vector3.new(0, 4, 0)
-        billboardGui.ResetOnSpawn = false
-        billboardGui.LightInfluence = 0
+        billboardGui.SizeOffset = Vector2.new(0, 1.3)
         billboardGui.Enabled = false
-        billboardGui.Parent = humanoidRootPart
 
-        local pill = Instance.new("Frame")
-        pill.Name = "Pill"
-        pill.AnchorPoint = Vector2.new(0.5, 1)
-        pill.Position = UDim2.new(0.5, 0, 0, -5)
-        pill.Size = UDim2.fromOffset(0, 0)
-        pill.AutomaticSize = Enum.AutomaticSize.XY
-        pill.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-        pill.BackgroundTransparency = 0.38
-        pill.Parent = billboardGui
+        return billboardGui, task.spawn(function()
+            while billboardGui.Parent do
+                if billboardGui.Enabled then
+                    local ownBox = billboardGui:FindFirstChild("Box")
+                    local ownScale = ownBox and ownBox:FindFirstChild("DistScale")
 
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 7)
-        corner.Parent = pill
+                    for _, sibling in ipairs(arg:GetChildren()) do
+                        if sibling ~= billboardGui and sibling:IsA("BillboardGui") then
+                            local box = sibling:FindFirstChild("Box")
+                            local siblingScale = box and box:FindFirstChild("DistScale")
 
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = Color3.fromRGB(255, 70, 80)
-        stroke.Transparency = 0.45
-        stroke.Thickness = 1
-        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-        stroke.Parent = pill
+                            if siblingScale and ownScale then
+                                ownScale.Scale = siblingScale.Scale
+                                break
+                            end
+                        end
+                    end
+                end
 
-        local padding = Instance.new("UIPadding")
-        padding.PaddingLeft = UDim.new(0, 8)
-        padding.PaddingRight = UDim.new(0, 8)
-        padding.PaddingTop = UDim.new(0, 3)
-        padding.PaddingBottom = UDim.new(0, 3)
-        padding.Parent = pill
-
-        local label = Instance.new("TextLabel")
-        label.Name = "Label"
-        label.BackgroundTransparency = 1
-        label.AutomaticSize = Enum.AutomaticSize.XY
-        label.Size = UDim2.fromOffset(0, 0)
-        label.Font = Enum.Font.GothamBold
-        label.Text = "⚠ STUNNED"
-        label.TextSize = 13
-        label.TextColor3 = Color3.fromRGB(255, 70, 80)
-        label.Parent = pill
-
-        return billboardGui, nil
+                task.wait(0.1)
+            end
+        end)
     end
 
     local function fn68(arg)
@@ -7701,7 +7683,7 @@ do
             elseif n2 == 7 then
                 humanoidRootPart = v10.Character:FindFirstChild("HumanoidRootPart")
 
-                if humanoidRootPart and not humanoidRootPart:FindFirstChild("StunRingUI") then
+                if humanoidRootPart and not v10.Character:FindFirstChild("StunLabel") then
                     n2 = 8
                 else
                     n2 = 5
