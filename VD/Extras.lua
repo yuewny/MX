@@ -199,7 +199,11 @@ local function patchVault(on)
                 if fast then
                     return fast, reason
                 end
-                return true, reason
+                if sprinting == nil then
+                    local character = localPlayer.Character
+                    sprinting = character ~= nil and character:GetAttribute("Sprinting") == true
+                end
+                return sprinting == true, reason
             end
         else
             vaultClass._validateFastVault = vaultOriginal

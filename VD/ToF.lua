@@ -696,6 +696,42 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, doShoot, getGunO
         end
     end, {Flag = "ToFSilentAim"})
 
+    local chargeTuning = nil
+    local chargeBackup = nil
+    local INSTANT_AT = 0.3
+
+    local function setInstantCharge(on)
+        if not chargeTuning then
+            local okTuning, tuning = pcall(function()
+                return require(ReplicatedStorage.Modules.Items.TwistOfFate.TwistoffateTuning)
+            end)
+            if not okTuning or type(tuning) ~= "table" or type(tuning.STEPS) ~= "table" then
+                return
+            end
+            chargeTuning = tuning
+        end
+
+        if on and not chargeBackup then
+            chargeBackup = {}
+            for index, step in ipairs(chargeTuning.STEPS) do
+                chargeBackup[index] = {at = step.at, casual = step.casual, ranked = step.ranked}
+                step.at, step.casual, step.ranked = INSTANT_AT, INSTANT_AT, INSTANT_AT
+            end
+        elseif not on and chargeBackup then
+            for index, saved in ipairs(chargeBackup) do
+                local step = chargeTuning.STEPS[index]
+                if step then
+                    step.at, step.casual, step.ranked = saved.at, saved.casual, saved.ranked
+                end
+            end
+            chargeBackup = nil
+        end
+    end
+
+    PistolSection:AddToggle("Instant Charge TOF", false, function(on)
+        setInstantCharge(on)
+    end, {Flag = "ToFInstantCharge"})
+
     local function flashEquipped()
         local char = localPlayer.Character
         return char ~= nil and char:FindFirstChild("Flashlight") ~= nil
