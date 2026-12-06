@@ -120,7 +120,7 @@ do
         local rel = (rot - goalRot) % 360
         local remaining = (goalRot + center - rot) % 360
         local lead = track.dt * 1.5 + 0.01
-        local ready = now - track.born >= 0.15 or (rel >= lo and rel <= hi) or (remaining <= track.vel * lead and remaining < 90 and rel < center)
+        local ready = now - track.born >= 0.1 or (rel >= lo and rel <= hi) or (remaining <= track.vel * lead and remaining < 90 and rel < center)
         if ready then
             track.fired = true
             _G.MX.State.healBusy = true

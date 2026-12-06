@@ -451,69 +451,6 @@ do
         end
     end
 
-    local BLOOD_PERKS = {"No Pain No Gain", "Break Free", "Iron Tranquility"}
-    local bloodBackup
-
-    local function equippedNow()
-        local equipped = invoke(remote("Shop", "GetEquippedPerks"))
-        local current = {}
-        for i = 1, SLOTS do
-            local entry = type(equipped) == "table" and equipped[i]
-            current[i] = type(entry) == "table" and entry.name or nil
-        end
-        return current
-    end
-
-    local function placePerks(names)
-        local equip = remote("Shop", "EquipPerk")
-        if not equip then
-            return 0
-        end
-        local current = equippedNow()
-        local placed = 0
-        for slot = 1, SLOTS do
-            if names[slot] and current[slot] ~= names[slot] then
-                equip:FireServer(names[slot], slot)
-                placed = placed + 1
-                task.wait(0.35)
-            end
-        end
-        return placed
-    end
-
-    _G.MX.HideBlood = function(on)
-        if Surv.busy then
-            return
-        end
-        Surv.busy = true
-        local ok, err = pcall(function()
-            if on then
-                bloodBackup = bloodBackup or equippedNow()
-                local owned = survivorOwned()
-                local want = {}
-                for _, name in ipairs(BLOOD_PERKS) do
-                    want[#want + 1] = ensureSurvivorPerk(name, owned)
-                end
-                local list = {}
-                for _, name in pairs(want) do
-                    list[#list + 1] = name
-                end
-                if #list == 0 then
-                    warn("[MXHUB] Hide Blood: perk belum dimiliki dan tidak bisa dibeli")
-                    return
-                end
-                placePerks(list)
-            elseif bloodBackup then
-                placePerks(bloodBackup)
-                bloodBackup = nil
-            end
-        end)
-        if not ok then
-            warn("[MXHUB] Hide Blood: " .. tostring(err))
-        end
-        Surv.busy = false
-    end
-
     local SP = S_Page:CreateSection("Perks", "award")
     SP:AddDropdown("Mode", {"Gen Boost", "Looping", "Medic"}, false, function(value)
         Surv.preset = option(value) or Surv.preset

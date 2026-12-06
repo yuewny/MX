@@ -174,57 +174,6 @@ task.spawn(function()
     end
 end)
 
-FakePerksCard:AddToggle("Hide Blood", false, function(on)
-    if _G.MX.HideBlood then
-        task.spawn(_G.MX.HideBlood, on)
-    end
-end, {Flag = "HideBlood"})
-
-local vaultClass, vaultOriginal
-local function patchVault(on)
-    if type(getgc) ~= "function" then
-        return
-    end
-    if not vaultClass then
-        for _, entry in ipairs(getgc(true)) do
-            if type(entry) == "table" and rawget(entry, "_validateFastVault") and rawget(entry, "_finishVaultOrSlideSpeed") then
-                vaultClass = entry
-                vaultOriginal = rawget(entry, "_validateFastVault")
-                break
-            end
-        end
-    end
-    if not vaultClass then
-        return
-    end
-    pcall(function()
-        if on then
-            vaultClass._validateFastVault = function(self, entry, sprinting)
-                local fast, reason = vaultOriginal(self, entry, sprinting)
-                if fast or (reason ~= "distance" and reason ~= "samples") then
-                    return fast, reason
-                end
-                local character = localPlayer.Character
-                local root = character and character:FindFirstChild("HumanoidRootPart")
-                if not root or character:GetAttribute("Sprinting") ~= true then
-                    return fast, reason
-                end
-                local velocity = root.AssemblyLinearVelocity
-                if Vector3.new(velocity.X, 0, velocity.Z).Magnitude < 14 then
-                    return fast, reason
-                end
-                return true, reason
-            end
-        else
-            vaultClass._validateFastVault = vaultOriginal
-        end
-    end)
-end
-
-FakePerksCard:AddToggle("Fast Vault", false, function(on)
-    task.spawn(patchVault, on)
-end, {Flag = "FastVault"})
-
 local realStats = {}
 _G.MX.RealWallet = realStats
 

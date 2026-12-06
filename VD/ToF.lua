@@ -161,28 +161,22 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
                 if type(pingSeconds) ~= "number" or pingSeconds <= 0 then
                     pingSeconds = 0.08
                 end
-                local seconds = math.clamp(pingSeconds / 2 + 0.08, 0.05, 0.3) * tbl9.Lead
+                local seconds = math.clamp(pingSeconds + 0.1, 0.1, 0.45) * tbl9.Lead
                 local velocity = arg.AssemblyLinearVelocity
                 local shift = Vector3.new(velocity.X, 0, velocity.Z) * seconds
-                if shift.Magnitude > 7 then
-                    shift = shift.Unit * 7
+                if shift.Magnitude > 12 then
+                    shift = shift.Unit * 12
                 end
                 position2 = position2 + shift
             end
             local v35 = getGunObject() or humanoidRootPart
+            local rootPosition = humanoidRootPart.Position
+            local flatTarget = Vector3.new(position2.X, rootPosition.Y, position2.Z)
             local position3 = n3
 
-            pcall(function()
-                if v35 and v35:IsA("BasePart") then
-                    position3 = v35.Position
-                elseif v35 then
-                    local basePart = v35:FindFirstChildOfClass("BasePart")
-
-                    if basePart then
-                        position3 = basePart.Position
-                    end
-                end
-            end)
+            if (flatTarget - rootPosition).Magnitude > 0.05 then
+                position3 = (CFrame.lookAt(rootPosition, flatTarget) * CFrame.new(0.7, 1.373, -2.5)).Position
+            end
 
             return (position2 - position3).Unit, v35, position3, position2
         end
@@ -659,6 +653,13 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
         local unit = aimUnit()
         if not unit then
             return nil
+        end
+        local character = localPlayer.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if root and not character:GetAttribute("IsCarried") then
+            pcall(function()
+                root.CFrame = CFrame.lookAt(root.Position, root.Position + Vector3.new(unit.X, 0, unit.Z))
+            end)
         end
         return item, unit, tbl9.NoJam and 3 or step
     end
