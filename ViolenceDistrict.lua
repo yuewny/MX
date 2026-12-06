@@ -541,7 +541,7 @@ local MX = {}
 do
     local BASE = "https://raw.githubusercontent.com/yuewny/MX/main/VD/"
     local FOLDER = "MXHUB/VD"
-    local NAMES = {"AssistFree", "Avatar", "AutoDisarm", "Emote", "Extras", "Heal", "KillerAbilities", "KillerESP", "LowGfx", "ParryZone", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
+    local NAMES = {"AssistFree", "AutoDisarm", "Emote", "Extras", "Heal", "KillerAbilities", "KillerESP", "LowGfx", "ParryZone", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
     local results, pending = {}, {}
     local canFile = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
     if canFile and type(makefolder) == "function" and type(isfolder) == "function" then
@@ -7796,8 +7796,6 @@ do
 
 
     UserCard = buildSection(M_Page, "Custom User", "contact")
-    local AvatarCard = buildSection(M_Page, "Avatar", "shirt")
-    MX.run("Avatar", {AvatarCard = AvatarCard, localPlayer = localPlayer})
 
     local ExtraCard = buildSection(M_Page, "Emote", "smile")
     MX.run("Emote", {ExtraCard = ExtraCard, lib = lib, localPlayer = localPlayer})
