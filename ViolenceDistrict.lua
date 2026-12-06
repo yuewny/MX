@@ -2891,6 +2891,8 @@ do
         return true
     end
 
+    _G.MX.PressSkill = fn24
+
     fn7 = function()
         if _G.MX.Connections.SkillHeartbeat then
             _G.MX.Connections.SkillHeartbeat:Disconnect()
@@ -2898,13 +2900,16 @@ do
         end
 
         _G.MX.Connections.SkillHeartbeat = MXTrack(RunService.Heartbeat:Connect(function()
-            local forced = os.clock() < (_G.MX.State.ForceSkillUntil or 0)
-            if not (_G.MX.Auto.SkillCheck or forced) or _G.MX.State.busy then
+            if not _G.MX.Auto.SkillCheck or _G.MX.State.busy then
                 return
             end
 
             local ownChar = localPlayer.Character
             if ownChar and ownChar:GetAttribute("Trapped") == true then
+                return
+            end
+            local ownGate = ownChar and ownChar:FindFirstChild("CheckInterractable")
+            if ownGate and ownGate:GetAttribute("isHealing") == true then
                 return
             end
             local skillCheckPromptGui = playerGui:FindFirstChild("SkillCheckPromptGui")
@@ -5812,8 +5817,9 @@ do
                     textLabel.Size = UDim2.fromScale(1, 1)
                     textLabel.BackgroundTransparency = 1
                     textLabel.Font = Enum.Font.GothamBlack
-                    textLabel.Text = "⚠️"
-                    textLabel.TextSize = 30
+                    textLabel.Text = "⚠"
+                    textLabel.TextColor3 = Color3.fromRGB(255, 200, 60)
+                    textLabel.TextSize = 32
                     textLabel.Parent = billboardGui
 
                     local scale = Instance.new("UIScale")
@@ -5826,7 +5832,7 @@ do
                 if warnText and scale then
                     local close = huge <= 40
                     warnText.TextColor3 = close and Color3.fromRGB(255, 70, 80) or Color3.fromRGB(255, 200, 60)
-                    scale.Scale = close and 1.25 or 1
+                    scale.Scale = close and 1.12 or 1
                 end
             elseif killerWarn then
                 killerWarn:Destroy()
@@ -7449,9 +7455,9 @@ do
         icon.Size = UDim2.fromOffset(40, 32)
         icon.BackgroundTransparency = 1
         icon.Font = Enum.Font.GothamBlack
-        icon.Text = "⚠️"
+        icon.Text = "⚠"
         icon.TextSize = 28
-        icon.TextColor3 = Color3.fromRGB(255, 200, 60)
+        icon.TextColor3 = Color3.fromRGB(255, 70, 80)
         icon.Parent = billboardGui
 
         local label = Instance.new("TextLabel")
@@ -7463,7 +7469,7 @@ do
         label.Font = Enum.Font.GothamBlack
         label.Text = "STUNNED"
         label.TextSize = 14
-        label.TextColor3 = Color3.fromRGB(255, 200, 60)
+        label.TextColor3 = Color3.fromRGB(255, 70, 80)
         label.TextStrokeTransparency = 0.35
         label.Parent = billboardGui
 
@@ -7770,7 +7776,7 @@ do
         _G.MX.Speed.Enabled = enabled
     end, {Flag = "SpeedBoost"})
 
-    MovementCard:AddSlider("Speed Boost (%)", 1, 10, 3, function(percent)
+    MovementCard:AddSlider("Speed", 1, 10, 3, function(percent)
         _G.MX.Speed.Percent = percent
     end, {Increment = 1, Flag = "SpeedBoostPercent"})
 
@@ -8341,7 +8347,7 @@ end, {Flag = "NoFallDamage"})
 
 MX.run("Extras", {Players = Players, ReplicatedStorage = ReplicatedStorage, localPlayer = localPlayer, FakePerksCard = FakePerksCard, UserCard = UserCard})
 
-MX.run("Heal", {CollectionService = CollectionService, Players = Players, ReplicatedStorage = ReplicatedStorage, SurvivorHealCard = SurvivorHealCard, localPlayer = localPlayer})
+MX.run("Heal", {CollectionService = CollectionService, Players = Players, ReplicatedStorage = ReplicatedStorage, RunService = RunService, SurvivorHealCard = SurvivorHealCard, localPlayer = localPlayer})
 
 local v17 = KillerAimbotCard:AddToggle("Melee Aimbot", false, function(killerAimbotEnabled)
     _G.MX.Config.Killer_Aimbot_Enabled = killerAimbotEnabled
