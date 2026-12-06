@@ -1930,7 +1930,7 @@ do
     _G.MX.State.busy = false
     _G.MX.State.RandomMode_IsNormal = false
     _G.MX.Connections = {SkillHeartbeat = nil}
-    _G.MX.Speed = {Enabled = false, Percent = 6, Connection = nil, Loop = nil}
+    _G.MX.Speed = {Enabled = false, Percent = 3, Connection = nil, Loop = nil}
     _G.MX.AutoRun = {PC = false, Mobile = false, MobileThread = nil}
 
     tbl = {
@@ -3076,7 +3076,7 @@ do
                 local goalRot = goal.Rotation % 360
                 local st = _G.MX.State.SkillTrack
                 if not st or st.check ~= check or math.abs(st.goal - goalRot) > 0.5 then
-                    st = {check = check, goal = goalRot, last = nil, lastT = now, vel = 277, dt = 1 / 60, fired = false}
+                    st = {check = check, goal = goalRot, last = nil, lastT = now, born = now, vel = 277, dt = 1 / 60, fired = false}
                     _G.MX.State.SkillTrack = st
                 end
                 if st.last then
@@ -3095,7 +3095,8 @@ do
                     local lead = st.dt * 1.5 + 0.01
                     local inWindow = rel >= lo and rel <= hi
                     local reachable = rel >= lo - 6 and rel <= hi + 34
-                    if mode == "Instant" or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
+                    local settled = now - st.born >= 0.4
+                    if (mode == "Instant" and settled) or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
                         st.fired = true
                         _G.MX.State.busy = true
                         local instant = mode == "Instant"
@@ -7887,7 +7888,7 @@ do
         _G.MX.Speed.Enabled = enabled
     end, {Flag = "SpeedBoost"})
 
-    MovementCard:AddSlider("Speed Boost (%)", 1, 15, 6, function(percent)
+    MovementCard:AddSlider("Speed Boost (%)", 1, 10, 3, function(percent)
         _G.MX.Speed.Percent = percent
     end, {Increment = 1, Flag = "SpeedBoostPercent"})
 
@@ -8739,7 +8740,7 @@ local function RefreshStaticESP(needScan)
     end)
 end
 
-MapCard:AddCheckbox("Generator ESP", false, function(generator)
+MapCard:AddCheckbox("Generator ESP", true, function(generator)
     _G.MX.ESPConfig.Generator = generator
 
     if _G.MX.ESPConfig.Master then
