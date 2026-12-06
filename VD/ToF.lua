@@ -1,7 +1,7 @@
 return function(ctx)
 local MXTrack = getgenv().MXHUB_Track or function(c) return c end
 local CollectionService, CoreGui, IsDowned, PistolSection, Players, ReplicatedStorage, RunService, UserInputService, localPlayer, playerGui = ctx.CollectionService, ctx.CoreGui, ctx.IsDowned, ctx.PistolSection, ctx.Players, ctx.ReplicatedStorage, ctx.RunService, ctx.UserInputService, ctx.localPlayer, ctx.playerGui
-local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, doShoot, getGunObject, getTargetPosition, hookMobileButtons, isTargetVisible, setupMobileButton, startConnection, stopConnection
+local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, getTargetPosition, hookMobileButtons, isTargetVisible, setupMobileButton, startConnection, stopConnection
     local fire
     do
         local okFire, fireRemote = pcall(function()
@@ -352,16 +352,6 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, doShoot, getGunO
         return nil
     end
 
-    doShoot = function(item, step)
-        local unit = aimUnit()
-        if not unit or typeof(item) ~= "Instance" then
-            return false
-        end
-        return pcall(function()
-            fire:FireServer(item, unit, tbl9.NoJam and 3 or step)
-        end)
-    end
-
     startConnection = function()
         if connection2 then
             return
@@ -660,29 +650,15 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, doShoot, getGunO
     local ToF = {remote = fire}
     _G.MX.ToF = ToF
 
-    local pending = nil
-
     function ToF.onFire(item, look, step)
         if not flag4 or typeof(item) ~= "Instance" then
             return nil
-        end
-        if flag8 then
-            pending = {item = item, step = step, at = os.clock()}
-            return false
         end
         local unit = aimUnit()
         if not unit then
             return nil
         end
         return item, unit, tbl9.NoJam and 3 or step
-    end
-
-    local function releaseShot()
-        local queued = pending
-        pending = nil
-        if queued and os.clock() - queued.at < 4 then
-            doShoot(queued.item, queued.step)
-        end
     end
 
     PistolSection:AddToggle("Silent Aim TOF", false, function(on)
@@ -698,7 +674,7 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, doShoot, getGunO
 
     local chargeTuning = nil
     local chargeBackup = nil
-    local INSTANT_AT = 0.3
+    local INSTANT_AT = 0.1
 
     local function setInstantCharge(on)
         if not chargeTuning then
@@ -770,9 +746,6 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, doShoot, getGunO
     MXTrack(UserInputService.InputEnded:Connect(function(input)
         if itemInput(input) then
             flag8 = false
-            if flag4 and not flashEquipped() then
-                releaseShot()
-            end
             _G.MX.PistolHold = false
         end
     end))
@@ -803,9 +776,6 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, doShoot, getGunO
         MXTrack(guiMob.InputEnded:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
                 flag8 = false
-                if flag4 then
-                    releaseShot()
-                end
                 _G.MX.PistolHold = false
             end
         end))

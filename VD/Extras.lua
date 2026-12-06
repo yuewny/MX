@@ -137,6 +137,8 @@ local function externalSpeed(character)
 end
 
 local ramp = 1
+local graceUntil = 0
+local GRACE_AFTER_ACTION = 1.5
 task.spawn(function()
     while _G.MX.ScriptAlive do
         local dt = task.wait(0.05)
@@ -146,9 +148,12 @@ task.spawn(function()
         local crouching = character ~= nil and character:GetAttribute("Crouching") == true
 
         local busy = actionBusy(character, root)
+        if busy then
+            graceUntil = os.clock() + GRACE_AFTER_ACTION
+        end
 
         local want = 1
-        if Speed.Enabled and not busy and not crouching and movingOnGround(humanoid, root) and math.abs(externalSpeed(character) - 1) <= 0.01 then
+        if Speed.Enabled and not busy and os.clock() >= graceUntil and not crouching and movingOnGround(humanoid, root) and math.abs(externalSpeed(character) - 1) <= 0.01 then
             local percent = math.clamp(tonumber(Speed.Percent) or 3, 0, 10) / 100
             want = math.max(1, math.min(1 + percent, TOTAL_CAP))
         end
@@ -196,14 +201,19 @@ local function patchVault(on)
         if on then
             vaultClass._validateFastVault = function(self, entry, sprinting)
                 local fast, reason = vaultOriginal(self, entry, sprinting)
-                if fast then
+                if fast or (reason ~= "distance" and reason ~= "samples") then
                     return fast, reason
                 end
-                if sprinting == nil then
-                    local character = localPlayer.Character
-                    sprinting = character ~= nil and character:GetAttribute("Sprinting") == true
+                local character = localPlayer.Character
+                local root = character and character:FindFirstChild("HumanoidRootPart")
+                if not root or character:GetAttribute("Sprinting") ~= true then
+                    return fast, reason
                 end
-                return sprinting == true, reason
+                local velocity = root.AssemblyLinearVelocity
+                if Vector3.new(velocity.X, 0, velocity.Z).Magnitude < 14 then
+                    return fast, reason
+                end
+                return true, reason
             end
         else
             vaultClass._validateFastVault = vaultOriginal
