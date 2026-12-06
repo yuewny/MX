@@ -541,7 +541,7 @@ local MX = {}
 do
     local BASE = "https://raw.githubusercontent.com/yuewny/MX/main/VD/"
     local FOLDER = "MXHUB/VD"
-    local NAMES = {"AssistFree", "AutoDisarm", "Emote", "EspPlus", "Extras", "Heal", "KillerAbilities", "KillerESP", "LowGfx", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
+    local NAMES = {"AssistFree", "AutoDisarm", "Emote", "Extras", "Heal", "KillerAbilities", "KillerESP", "LowGfx", "Perks", "ToF", "SpearPreview", "Tracker", "TrapESP"}
     local results, pending = {}, {}
     local canFile = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
     if canFile and type(makefolder) == "function" and type(isfolder) == "function" then
@@ -1651,7 +1651,6 @@ do
         return false
     end
 
-    local attackHint
     local function onAttackRemote(...)
         local config = _G.MX.ParryConfig
         if not config.AutoParry or _G.MX.State.ParryCooldown then
@@ -1672,8 +1671,8 @@ do
                 end
             end
         end
-        if best then
-            attackHint = {root = best, at = os.clock()}
+        if best and (timeToContact(myRoot, best, config.ParryRadius) <= livePing() + 0.15) then
+            ExecuteParry(best)
         end
     end
 
@@ -1712,28 +1711,16 @@ do
         if not myRoot or IsDowned(character) or not IsSafeToParry(character) then
             return
         end
-        local lead = livePing() * 0.5 + 0.03
+        local lead = livePing() * 0.5 + 0.06
         for _, player in ipairs(Players:GetPlayers()) do
             local killerChar = player ~= localPlayer and player.Character
             local killerRoot = killerChar and killerChar:FindFirstChild("HumanoidRootPart")
             if killerRoot and IsKiller(player) then
                 local distance = (killerRoot.Position - myRoot.Position).Magnitude
-                if distance <= config.ParryRadius + 30 then
-                    local track = activeAttack(killerChar)
-                    local elapsed, hitAt
-                    if track then
-                        elapsed = track.TimePosition
-                        hitAt = track.Length > 0 and math.clamp(track.Length * 0.42, 0.18, 0.6) or 0.3
-                    elseif attackHint and attackHint.root == killerRoot and os.clock() - attackHint.at < 0.7 then
-                        elapsed = os.clock() - attackHint.at
-                        hitAt = 0.3
-                    end
-                    if elapsed then
-                        local contact = timeToContact(myRoot, killerRoot, config.ParryRadius)
-                        if elapsed + lead >= hitAt and contact <= lead + 0.05 and ExecuteParry(killerRoot) then
-                            attackHint = nil
-                            return
-                        end
+                if distance <= config.ParryRadius + 30 and activeAttack(killerChar) then
+                    local contact = timeToContact(myRoot, killerRoot, config.ParryRadius)
+                    if (distance <= 7 or contact <= lead) and ExecuteParry(killerRoot) then
+                        return
                     end
                 end
             end
@@ -3024,8 +3011,32 @@ do
                         st.fired = true
                         _G.MX.State.busy = true
                         task.spawn(function()
-                            line.Rotation = goal.Rotation + center
-                            fn24()
+                            if mode == "Instant" then
+                                local holding = true
+                                local function pin()
+                                    if holding then
+                                        line.Rotation = goal.Rotation + center
+                                    end
+                                end
+                                local pinRender = RunService.RenderStepped:Connect(pin)
+                                local pinBeat = RunService.Heartbeat:Connect(pin)
+                                local pinStep = RunService.Stepped:Connect(pin)
+                                pin()
+                                RunService.RenderStepped:Wait()
+                                RunService.RenderStepped:Wait()
+                                fn24()
+                                local started = os.clock()
+                                while check.Visible and os.clock() - started < 0.4 do
+                                    RunService.Heartbeat:Wait()
+                                end
+                                holding = false
+                                pinRender:Disconnect()
+                                pinBeat:Disconnect()
+                                pinStep:Disconnect()
+                            else
+                                line.Rotation = goal.Rotation + center
+                                fn24()
+                            end
                             task.wait(0.08)
                             _G.MX.State.busy = false
                         end)
@@ -8641,9 +8652,7 @@ end, {Flag = "EspHookCount"})
 
 MX.run("KillerESP", {EspMasterCard = EspMasterCard, Players = Players, RunService = RunService, lib = lib, localPlayer = localPlayer})
 
-local PointerCard = EspPage:CreateSection("Pointer", "navigation")
 MX.run("LowGfx", {RunService = RunService, lib = lib})
-MX.run("EspPlus", {PointerCard = PointerCard, Players = Players, RunService = RunService, localPlayer = localPlayer, GetGenerators = function() return tbl4.Generators end})
 local v46 = EspPage:CreateSection("World Effects", "flashlight")
 PerfCard = v46
 
