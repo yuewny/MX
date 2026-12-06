@@ -3,7 +3,7 @@ local Players, RunService, localPlayer = ctx.Players, ctx.RunService, ctx.localP
 local MXTrack = getgenv().MXHUB_Track or function(c) return c end
 
 local COLORS = {
-    calm = Color3.fromRGB(90, 200, 255),
+    calm = Color3.fromRGB(0, 170, 255),
     near = Color3.fromRGB(255, 190, 60),
     danger = Color3.fromRGB(255, 70, 80),
     cooldown = Color3.fromRGB(170, 170, 180),
@@ -25,16 +25,15 @@ local function cylinder(name, order)
     local part = Instance.new("CylinderHandleAdornment")
     part.Name = name
     part.Adornee = anchor
-    part.AlwaysOnTop = true
+    part.AlwaysOnTop = false
     part.ZIndex = order
     part.Height = 0.05
     part.Parent = anchor
     return part
 end
 
-local ring = cylinder("Ring", 3)
-local glow = cylinder("Glow", 2)
-local halo = cylinder("Halo", 1)
+local RING_WIDTH = 0.22
+local ring = cylinder("Ring", 1)
 
 local tags = {}
 local function tagFor(player)
@@ -114,7 +113,7 @@ local function groundHeight(root, character)
         floorAt = now
         floorParams.FilterDescendantsInstances = {character, anchor}
         local hit = workspace:Raycast(root.Position, Vector3.new(0, -12, 0), floorParams)
-        floorY = hit and hit.Position.Y + 0.1 or root.Position.Y - 2.9
+        floorY = hit and hit.Position.Y + 0.2 or root.Position.Y - 2.9
     end
     return floorY
 end
@@ -170,28 +169,15 @@ connection = MXTrack(RunService.RenderStepped:Connect(function(delta)
     end
     color = color:Lerp(target, math.clamp(delta * 10, 0, 1))
 
-    local clock = os.clock()
-    local speed = nearestDistance and nearestDistance <= radius and 7 or 2.4
-    local pulse = 0.5 + 0.5 * math.sin(clock * speed)
     anchor.CFrame = CFrame.new(root.Position.X, groundHeight(root, character), root.Position.Z)
     anchor.Parent = workspace.CurrentCamera
 
     local flat = CFrame.Angles(math.rad(90), 0, 0)
     ring.Radius = radius
-    ring.InnerRadius = radius - 0.18
+    ring.InnerRadius = radius - RING_WIDTH
     ring.CFrame = flat
     ring.Color3 = color
-    ring.Transparency = 0.05
-    glow.Radius = radius + 0.35
-    glow.InnerRadius = radius - 0.55
-    glow.CFrame = flat
-    glow.Color3 = color
-    glow.Transparency = 0.6 + 0.15 * pulse
-    halo.Radius = radius + 1
-    halo.InnerRadius = radius - 1.2
-    halo.CFrame = flat
-    halo.Color3 = color
-    halo.Transparency = 0.86 + 0.07 * pulse
+    ring.Transparency = 0
 
     for player, info in pairs(seen) do
         local character2 = player.Character
