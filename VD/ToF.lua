@@ -358,7 +358,8 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
         end
 
         connection2 = MXTrack(RunService.Heartbeat:Connect(function()
-            if flag8 and flag4 then
+            local character = localPlayer.Character
+            if flag4 and character and character:GetAttribute("Aiming") == true then
                 local v34, v35, v36, v37 = getTargetPosition()
 
                 if v34 and v35 and v37 then
@@ -661,22 +662,44 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
         return item, unit, tbl9.NoJam and 3 or step
     end
 
-    PistolSection:AddToggle("Silent Aim TOF", false, function(on)
-        flag4 = on
-        if on then
-            createTargetSelectorUI()
-            startConnection()
-        else
-            stopConnection()
-            destroyTargetSelectorUI()
-        end
-    end, {Flag = "ToFSilentAim"})
-
     local chargeTuning = nil
     local chargeBackup = nil
+    local holdPatched = nil
     local INSTANT_AT = 0.1
 
+    local function patchHold(on)
+        if type(getgc) ~= "function" or type(debug.getupvalues) ~= "function" or type(debug.setupvalue) ~= "function" then
+            return
+        end
+        if on and not holdPatched then
+            holdPatched = {}
+            for _, candidate in ipairs(getgc(true)) do
+                if type(candidate) == "function" then
+                    local okSource, source = pcall(function()
+                        return debug.getinfo(candidate, "s").source
+                    end)
+                    if okSource and type(source) == "string" and source:find("TwistoffateClient", 1, true) then
+                        local okUp, upvalues = pcall(debug.getupvalues, candidate)
+                        if okUp and type(upvalues) == "table" then
+                            for index, value in pairs(upvalues) do
+                                if value == 0.75 and pcall(debug.setupvalue, candidate, index, INSTANT_AT) then
+                                    holdPatched[#holdPatched + 1] = {candidate, index}
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        elseif not on and holdPatched then
+            for _, entry in ipairs(holdPatched) do
+                pcall(debug.setupvalue, entry[1], entry[2], 0.75)
+            end
+            holdPatched = nil
+        end
+    end
+
     local function setInstantCharge(on)
+        task.spawn(patchHold, on)
         if not chargeTuning then
             local okTuning, tuning = pcall(function()
                 return require(ReplicatedStorage.Modules.Items.TwistOfFate.TwistoffateTuning)
@@ -704,9 +727,17 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
         end
     end
 
-    PistolSection:AddToggle("Instant Charge TOF", false, function(on)
+    PistolSection:AddToggle("Silent Aim TOF", false, function(on)
+        flag4 = on
         setInstantCharge(on)
-    end, {Flag = "ToFInstantCharge"})
+        if on then
+            createTargetSelectorUI()
+            startConnection()
+        else
+            stopConnection()
+            destroyTargetSelectorUI()
+        end
+    end, {Flag = "ToFSilentAim"})
 
     local function flashEquipped()
         local char = localPlayer.Character
