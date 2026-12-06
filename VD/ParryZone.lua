@@ -44,7 +44,7 @@ local function tagFor(player)
     local gui = Instance.new("BillboardGui")
     gui.Name = "MXHUB_KillerTag"
     gui.AlwaysOnTop = true
-    gui.Size = UDim2.fromOffset(150, 44)
+    gui.Size = UDim2.fromOffset(110, 26)
     gui.StudsOffset = Vector3.new(0, 4.6, 0)
     gui.Parent = anchor
 
@@ -71,26 +71,7 @@ local function tagFor(player)
     label.TextStrokeTransparency = 0.5
     label.Parent = box
 
-    local track = Instance.new("Frame")
-    track.AnchorPoint = Vector2.new(0.5, 0)
-    track.Position = UDim2.new(0.5, 0, 0, 30)
-    track.Size = UDim2.new(0.8, 0, 0, 5)
-    track.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-    track.BackgroundTransparency = 0.25
-    track.BorderSizePixel = 0
-    track.Parent = gui
-    local trackCorner = Instance.new("UICorner")
-    trackCorner.CornerRadius = UDim.new(1, 0)
-    trackCorner.Parent = track
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.fromScale(0, 1)
-    bar.BorderSizePixel = 0
-    bar.Parent = track
-    local barCorner = Instance.new("UICorner")
-    barCorner.CornerRadius = UDim.new(1, 0)
-    barCorner.Parent = bar
-
-    tag = {gui = gui, label = label, stroke = stroke, bar = bar}
+    tag = {gui = gui, label = label, stroke = stroke}
     tags[player] = tag
     return tag
 end
@@ -185,11 +166,9 @@ connection = MXTrack(RunService.RenderStepped:Connect(function(delta)
         tag.gui.Adornee = info.root
         local stunned = character2 and (character2:GetAttribute("IsStunned") == true or character2:GetAttribute("Immobile") == true)
         local tagColor = stunned and COLORS.stun or (info.distance <= radius and COLORS.danger or COLORS.near)
-        tag.label.Text = string.format(stunned and "STUN  %dm" or "KILLER  %dm", info.distance)
+        tag.label.Text = stunned and "STUN" or "KILLER"
         tag.label.TextColor3 = tagColor
         tag.stroke.Color = tagColor
-        tag.bar.BackgroundColor3 = tagColor
-        tag.bar.Size = UDim2.fromScale(math.clamp(1 - (info.distance - radius) / WARN_RANGE, 0.04, 1), 1)
     end
     for player in pairs(tags) do
         if not seen[player] then
