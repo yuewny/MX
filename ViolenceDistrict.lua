@@ -3629,7 +3629,7 @@ do
                 end
 
                 local tof = _G.MX.ToF
-                if tof and v8 == "FireServer" and arg == tof.remote then
+                if tof and v8 == "FireServer" and (arg == tof.remote or (arg.Name == "Fire" and arg.Parent and arg.Parent.Name == "Twist of Fate")) then
                     local ok, a1, a2, a3 = pcall(tof.onFire, ...)
                     if ok then
                         if a1 == false then
