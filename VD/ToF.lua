@@ -199,13 +199,17 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
                 if type(pingSeconds) ~= "number" or pingSeconds <= 0 then
                     pingSeconds = 0.08
                 end
-                local flight = (position2 - humanoidRootPart.Position).Magnitude / 800
-                local seconds = math.clamp(pingSeconds + 0.1 + flight, 0.1, 0.5) * tbl9.Lead
-                local shift = targetVelocity(arg) * seconds
-                if shift.Magnitude > 14 then
-                    shift = shift.Unit * 14
+                local velocity = targetVelocity(arg)
+                local base = position2
+                for _ = 1, 2 do
+                    local flight = (position2 - humanoidRootPart.Position).Magnitude / 800
+                    local seconds = math.clamp(pingSeconds + 0.1 + flight, 0.1, 0.5) * tbl9.Lead
+                    local shift = velocity * seconds
+                    if shift.Magnitude > 14 then
+                        shift = shift.Unit * 14
+                    end
+                    position2 = base + shift
                 end
-                position2 = position2 + shift
             end
             local v35 = getGunObject() or humanoidRootPart
             local rootPosition = humanoidRootPart.Position
@@ -711,12 +715,49 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
         end))
     end
 
+    local function fallbackUnit()
+        local character = localPlayer.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not root or (str ~= "Killer" and str ~= "Survivors") then
+            return nil
+        end
+        local best, bestDistance = nil, math.huge
+        for _, player in ipairs(Players:GetPlayers()) do
+            local other = player ~= localPlayer and player.Team and player.Team.Name == str and player.Character
+            local body = other and (other:FindFirstChild(tbl9.TargetBody) or other:FindFirstChild("HumanoidRootPart"))
+            local humanoid = other and other:FindFirstChildOfClass("Humanoid")
+            if body and not (humanoid and humanoid.Health <= 0) then
+                local distance = (body.Position - root.Position).Magnitude
+                if distance < bestDistance then
+                    best, bestDistance = body, distance
+                end
+            end
+        end
+        if not best then
+            return nil
+        end
+        lastTarget = best
+        local origin = root.Position + Vector3.new(0, 1.373, 0)
+        local aimPoint = best.Position + targetVelocity(best) * 0.2
+        return (aimPoint - origin).Unit
+    end
+
     function ToF.onFire(item, look, step)
         if not flag4 or typeof(item) ~= "Instance" then
             return nil
         end
-        local unit = aimUnit()
+        local okAim, unit = pcall(aimUnit)
+        if not okAim then
+            warn("[MXHUB] ToF error: " .. tostring(unit))
+            unit = nil
+        end
+        local fallback = false
         if not unit then
+            unit = fallbackUnit()
+            fallback = true
+        end
+        if not unit then
+            warn("[MXHUB] ToF tanpa target")
             return nil
         end
         local character = localPlayer.Character
@@ -728,6 +769,7 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
                 distance = (lastTarget.Position - root.Position).Magnitude,
                 speed = targetVelocity(lastTarget).Magnitude,
             }
+            warn(string.format("[MXHUB] ToF tembak jarak %.1f | gerak %.1f%s", lastShot.distance, lastShot.speed, fallback and " | cadangan" or ""))
         end
         if root and not character:GetAttribute("IsCarried") then
             pcall(function()
