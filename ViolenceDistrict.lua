@@ -2939,7 +2939,7 @@ do
                 local goalRot = goal.Rotation % 360
                 local st = _G.MX.State.SkillTrack
                 if not st or st.check ~= check or math.abs(st.goal - goalRot) > 0.5 then
-                    st = {check = check, goal = goalRot, last = nil, lastT = now, born = now, vel = 277, dt = 1 / 60, fired = false}
+                    st = {check = check, goal = goalRot, last = nil, lastT = now, born = now, vel = 277, dt = 1 / 60, fired = false, firedAt = 0, tries = 0}
                     _G.MX.State.SkillTrack = st
                 end
                 if st.last then
@@ -2952,6 +2952,12 @@ do
                 end
                 st.last, st.lastT = rot, now
 
+                local instant = mode == "Instant"
+
+                if st.fired and instant and st.tries < 2 and now - st.firedAt >= 0.3 then
+                    st.fired = false
+                end
+
                 if not st.fired then
                     local rel = (rot - goalRot) % 360
                     local remaining = (goalRot + center - rot) % 360
@@ -2959,25 +2965,17 @@ do
                     local inWindow = rel >= lo and rel <= hi
                     local reachable = rel >= lo - 6 and rel <= hi + 34
                     local settled = now - st.born >= 0.35
-                    if (mode == "Instant" and settled) or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
+                    if (instant and settled) or inWindow or reachable or (remaining <= st.vel * lead and remaining < 90 and rel < center) then
                         st.fired = true
+                        st.firedAt = now
+                        st.tries = st.tries + 1
                         _G.MX.State.busy = true
-                        local instant = mode == "Instant"
                         task.spawn(function()
-                            local attempts = 0
-                            repeat
-                                line.Rotation = goal.Rotation + center
-                                fn24()
-                                attempts = attempts + 1
-                                if instant then
-                                    for _ = 1, 3 do
-                                        RunService.Heartbeat:Wait()
-                                    end
-                                else
-                                    task.wait(0.03)
-                                end
-                            until not check.Visible or attempts >= (instant and 2 or 1)
-                            task.wait(instant and 0.03 or 0.08)
+                            line.Rotation = goal.Rotation + center
+                            fn24()
+                            RunService.Heartbeat:Wait()
+                            RunService.Heartbeat:Wait()
+                            task.wait(instant and 0.02 or 0.08)
                             _G.MX.State.busy = false
                         end)
                     end
@@ -5802,58 +5800,33 @@ do
                     local billboardGui = Instance.new("BillboardGui")
                     v5 = billboardGui
                     billboardGui.Name = "KillerWarn"
-                    billboardGui.Size = UDim2.fromOffset(46, 46)
+                    billboardGui.Size = UDim2.fromOffset(44, 44)
                     billboardGui.AlwaysOnTop = true
                     billboardGui.StudsOffset = Vector3.new(0, 4.4, 0)
                     billboardGui.Parent = humanoidRootPart
-
-                    local badge = Instance.new("Frame")
-                    badge.Name = "Badge"
-                    badge.AnchorPoint = Vector2.new(0.5, 0.5)
-                    badge.Position = UDim2.fromScale(0.5, 0.5)
-                    badge.Size = UDim2.fromOffset(28, 28)
-                    badge.Rotation = 45
-                    badge.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
-                    badge.BackgroundTransparency = 0.15
-                    badge.BorderSizePixel = 0
-                    badge.Parent = billboardGui
-
-                    local corner = Instance.new("UICorner")
-                    corner.CornerRadius = UDim.new(0, 7)
-                    corner.Parent = badge
-
-                    local stroke = Instance.new("UIStroke")
-                    stroke.Name = "Stroke"
-                    stroke.Thickness = 2.5
-                    stroke.Parent = badge
-
-                    local scale = Instance.new("UIScale")
-                    scale.Parent = badge
 
                     local textLabel = Instance.new("TextLabel")
                     textLabel.Name = "WarnText"
                     textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
                     textLabel.Position = UDim2.fromScale(0.5, 0.5)
-                    textLabel.Size = UDim2.fromOffset(28, 28)
-                    textLabel.Rotation = -45
+                    textLabel.Size = UDim2.fromScale(1, 1)
                     textLabel.BackgroundTransparency = 1
                     textLabel.Font = Enum.Font.GothamBlack
-                    textLabel.TextSize = 20
-                    textLabel.Parent = badge
+                    textLabel.Text = "⚠️"
+                    textLabel.TextSize = 30
+                    textLabel.Parent = billboardGui
+
+                    local scale = Instance.new("UIScale")
+                    scale.Parent = textLabel
                 end
 
-                local badge = v5:FindFirstChild("Badge")
-                local warnText = badge and badge:FindFirstChild("WarnText")
-                local stroke = badge and badge:FindFirstChild("Stroke")
-                local scale = badge and badge:FindFirstChildOfClass("UIScale")
+                local warnText = v5:FindFirstChild("WarnText")
+                local scale = warnText and warnText:FindFirstChildOfClass("UIScale")
 
-                if warnText then
+                if warnText and scale then
                     local close = huge <= 40
-                    local tone = close and Color3.fromRGB(255, 70, 80) or Color3.fromRGB(255, 200, 60)
-                    warnText.Text = close and "!!" or "!"
-                    warnText.TextColor3 = tone
-                    stroke.Color = tone
-                    scale.Scale = close and 1.12 or 1
+                    warnText.TextColor3 = close and Color3.fromRGB(255, 70, 80) or Color3.fromRGB(255, 200, 60)
+                    scale.Scale = close and 1.25 or 1
                 end
             elseif killerWarn then
                 killerWarn:Destroy()
@@ -7459,30 +7432,48 @@ do
         billboardGui.Name = "StunRingUI"
         billboardGui.Adornee = humanoidRootPart
         billboardGui.AlwaysOnTop = true
-        billboardGui.Size = UDim2.new(0, 40, 0, 40)
-        billboardGui.StudsOffsetWorldSpace = Vector3.new(0, 4.5, 0)
+        billboardGui.Size = UDim2.fromOffset(96, 54)
+        billboardGui.StudsOffsetWorldSpace = Vector3.new(0, 4.6, 0)
         billboardGui.ResetOnSpawn = false
         billboardGui.LightInfluence = 0
-        billboardGui.Parent = humanoidRootPart
-        local imageLabel = Instance.new("ImageLabel", billboardGui)
-        imageLabel.Size = UDim2.new(1, 0, 1, 0)
-        imageLabel.Position = UDim2.new(0, 0, 0, 0)
-        imageLabel.BackgroundTransparency = 1
-        imageLabel.Image = "rbxassetid://129594563448607"
-        imageLabel.ScaleType = Enum.ScaleType.Fit
         billboardGui.Enabled = false
+        billboardGui.Parent = humanoidRootPart
+
+        local scale = Instance.new("UIScale")
+        scale.Parent = billboardGui
+
+        local icon = Instance.new("TextLabel")
+        icon.Name = "Icon"
+        icon.AnchorPoint = Vector2.new(0.5, 0)
+        icon.Position = UDim2.fromScale(0.5, 0)
+        icon.Size = UDim2.fromOffset(40, 32)
+        icon.BackgroundTransparency = 1
+        icon.Font = Enum.Font.GothamBlack
+        icon.Text = "⚠️"
+        icon.TextSize = 28
+        icon.TextColor3 = Color3.fromRGB(255, 200, 60)
+        icon.Parent = billboardGui
+
+        local label = Instance.new("TextLabel")
+        label.Name = "Label"
+        label.AnchorPoint = Vector2.new(0.5, 0)
+        label.Position = UDim2.new(0.5, 0, 0, 32)
+        label.Size = UDim2.fromOffset(96, 18)
+        label.BackgroundTransparency = 1
+        label.Font = Enum.Font.GothamBlack
+        label.Text = "STUNNED"
+        label.TextSize = 14
+        label.TextColor3 = Color3.fromRGB(255, 200, 60)
+        label.TextStrokeTransparency = 0.35
+        label.Parent = billboardGui
 
         return billboardGui, task.spawn(function()
-            local n2 = 0
-            local currentCamera2 = workspace.CurrentCamera
+            local camera = workspace.CurrentCamera
 
             while billboardGui and billboardGui.Parent do
                 if billboardGui.Enabled then
-                    local rotation = (n2 + 6) % 360
-                    n2 = rotation
-                    imageLabel.Rotation = rotation
-                    local n3 = math.clamp(math.floor(600 / (currentCamera2.CFrame.Position - humanoidRootPart.Position).Magnitude), 22, 44)
-                    billboardGui.Size = UDim2.new(0, n3, 0, n3)
+                    local distance = (camera.CFrame.Position - humanoidRootPart.Position).Magnitude
+                    scale.Scale = math.clamp(60 / math.max(distance, 1), 0.6, 1.3)
                 end
 
                 task.wait(0.1)
