@@ -34,7 +34,7 @@ do
                     local myRoot = char and char:FindFirstChild("HumanoidRootPart")
                     local myHum = char and char:FindFirstChildOfClass("Humanoid")
                     if not (myRoot and myHum and myHum.Health > 0) or char:GetAttribute("Trapped") or char:GetAttribute("IsHooked")
-                        or char:GetAttribute("IsCarried") then
+                        or char:GetAttribute("IsCarried") or _G.MX.IsRepairing() then
                         return
                     end
                     local target = healCandidate(myRoot)
@@ -45,6 +45,9 @@ do
                     local t0 = os.clock()
                     while H.team and _G.MX.ScriptAlive and os.clock() - t0 < 25 do
                         task.wait(0.2)
+                        if _G.MX.IsRepairing() then
+                            break
+                        end
                         _G.MX.State.ForceSkillUntil = os.clock() + 2
                         local r = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
                         if not (r and target.Parent) or target:GetAttribute("CanGetHealed") ~= true
