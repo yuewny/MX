@@ -50,43 +50,131 @@ local function isSurvivor()
     return localPlayer.Team ~= nil and localPlayer.Team.Name == "Survivors"
 end
 
-local ramp = 1
-local SPEED_CAP = 1.12
-local BLOCKED = {"IsStunned", "Immobile", "IsCarried", "Knocked", "IsHooked", "Trapped", "ForensicsLaunch", "AC_MovementGraceUntil"}
+local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
 
-local function boostAllowed(character, root)
+local TOTAL_CAP = 1.2
+local RAMP_UP_PER_SECOND = 0.5
+local QUANTUM = 0.005
+local NEAR_ACTION_RANGE = 9
+local BLOCKED = {"IsStunned", "Immobile", "IsCarried", "IsCarrying", "Knocked", "IsHooked", "Trapped", "Ragdolled", "Locked", "ForensicsLaunch", "ChainsawRushActive", "Frenzy", "Pursuit", "AC_MovementGraceUntil"}
+local ACTION_FLAGS = {"isVaulting", "isSliding", "isDroppingPallet", "isRepairing", "isHealing", "isUnhooking", "isExiting"}
+local AIRBORNE = {
+    [Enum.HumanoidStateType.Freefall] = true,
+    [Enum.HumanoidStateType.Jumping] = true,
+    [Enum.HumanoidStateType.Climbing] = true,
+    [Enum.HumanoidStateType.Swimming] = true,
+    [Enum.HumanoidStateType.Seated] = true,
+    [Enum.HumanoidStateType.Flying] = true,
+}
+
+local actionParts, actionPartsAt = {}, 0
+local function nearAction(position)
+    local now = os.clock()
+    if now - actionPartsAt > 2 then
+        actionPartsAt = now
+        table.clear(actionParts)
+        for _, tag in ipairs({"VaultPoint", "PalletPoint", "pallet"}) do
+            for _, instance in ipairs(CollectionService:GetTagged(tag)) do
+                local part = instance:IsA("BasePart") and instance or (instance:IsA("Model") and instance.PrimaryPart) or instance:FindFirstChildWhichIsA("BasePart", true)
+                if part then
+                    actionParts[#actionParts + 1] = part
+                end
+            end
+        end
+    end
+    for _, part in ipairs(actionParts) do
+        if part.Parent and (part.Position - position).Magnitude < NEAR_ACTION_RANGE then
+            return true
+        end
+    end
+    return false
+end
+
+local function actionBusy(character, root)
     if not (character and root) then
-        return false
+        return true
     end
     for _, attribute in ipairs(BLOCKED) do
         local value = character:GetAttribute(attribute)
-        if value == true or (attribute == "AC_MovementGraceUntil" and type(value) == "number" and value > workspace:GetServerTimeNow()) then
-            return false
+        if attribute == "AC_MovementGraceUntil" then
+            if type(value) == "number" and value > workspace:GetServerTimeNow() then
+                return true
+            end
+        elseif value == true then
+            return true
         end
     end
-    local check = character:FindFirstChild("CheckInterractable")
-    if check and (check:GetAttribute("isVaulting") or check:GetAttribute("isRepairing")) then
+    local gate = character:FindFirstChild("CheckInterractable")
+    if gate then
+        for _, flag in ipairs(ACTION_FLAGS) do
+            if gate:GetAttribute(flag) then
+                return true
+            end
+        end
+    end
+    if CollectionService:HasTag(root, "doing action") then
+        return true
+    end
+    return nearAction(root.Position)
+end
+
+local function movingOnGround(humanoid, root)
+    if not (humanoid and root) or humanoid.Health <= 0 then
+        return false
+    end
+    if humanoid.MoveDirection.Magnitude < 0.1 or AIRBORNE[humanoid:GetState()] then
         return false
     end
     local velocity = root.AssemblyLinearVelocity
     return Vector3.new(velocity.X, 0, velocity.Z).Magnitude < 45
 end
 
+local function externalSpeed(character)
+    local svc = speedService()
+    if not (svc and svc.get) then
+        return 1
+    end
+    local ok, total = pcall(svc.get, character)
+    if not ok or type(total) ~= "number" then
+        return 1
+    end
+    local native = applied.MXHUB_Native and applied.MXHUB_Native.value or 1
+    local hyper = applied.MXHUB_Hyper and applied.MXHUB_Hyper.value or 1
+    return total / (native * hyper)
+end
+
+local ramp = 1
 task.spawn(function()
     while _G.MX.ScriptAlive do
+        local dt = RunService.Heartbeat:Wait()
         local character = localPlayer.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
         local survivor = isSurvivor()
         local crouching = character ~= nil and character:GetAttribute("Crouching") == true
         local sprinting = character ~= nil and character:GetAttribute("Sprinting") == true
-        local root = character and character:FindFirstChild("HumanoidRootPart")
+
+        local busy = actionBusy(character, root)
+        local hyperValue = Perk.hyper and survivor and not busy and not crouching and not sprinting and 1 + Perk.hyperBonus or nil
+
         local want = 1
-        if Speed.Enabled and not crouching and boostAllowed(character, root) then
-            want = math.min(1 + Speed.Value / 16, SPEED_CAP)
+        if Speed.Enabled and not busy and not crouching and movingOnGround(humanoid, root) and math.abs(externalSpeed(character) - 1) <= 0.01 then
+            local percent = math.clamp(tonumber(Speed.Percent) or 6, 0, 15) / 100
+            want = math.max(1, math.min(1 + percent, TOTAL_CAP / (hyperValue or 1)))
         end
-        ramp = ramp + (want - ramp) * 0.3
-        apply("MXHUB_Native", character, ramp > 1.01 and ramp or nil)
-        apply("MXHUB_Hyper", character, Perk.hyper and survivor and not crouching and not sprinting and 1 + Perk.hyperBonus or nil)
-        task.wait(0.15)
+
+        if want <= 1 then
+            ramp = 1
+        elseif ramp < want then
+            ramp = math.min(want, ramp + RAMP_UP_PER_SECOND * dt)
+        else
+            ramp = want
+        end
+
+        local quantized = math.floor(ramp / QUANTUM + 0.5) * QUANTUM
+        apply("MXHUB_Native", character, quantized > 1.004 and quantized or nil)
+        apply("MXHUB_Hyper", character, hyperValue)
     end
     for key in pairs(applied) do
         apply(key, nil, nil)
