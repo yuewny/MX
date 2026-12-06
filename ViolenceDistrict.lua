@@ -5805,33 +5805,57 @@ do
                     local billboardGui = Instance.new("BillboardGui")
                     v5 = billboardGui
                     billboardGui.Name = "KillerWarn"
-                    billboardGui.Size = UDim2.fromOffset(44, 44)
+                    billboardGui.Size = UDim2.fromOffset(46, 46)
                     billboardGui.AlwaysOnTop = true
                     billboardGui.StudsOffset = Vector3.new(0, 4.4, 0)
                     billboardGui.Parent = humanoidRootPart
+
+                    local badge = Instance.new("Frame")
+                    badge.Name = "Badge"
+                    badge.AnchorPoint = Vector2.new(0.5, 0.5)
+                    badge.Position = UDim2.fromScale(0.5, 0.5)
+                    badge.Size = UDim2.fromOffset(28, 28)
+                    badge.Rotation = 45
+                    badge.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+                    badge.BackgroundTransparency = 0.15
+                    badge.BorderSizePixel = 0
+                    badge.Parent = billboardGui
+
+                    local corner = Instance.new("UICorner")
+                    corner.CornerRadius = UDim.new(0, 7)
+                    corner.Parent = badge
+
+                    local stroke = Instance.new("UIStroke")
+                    stroke.Name = "Stroke"
+                    stroke.Thickness = 2.5
+                    stroke.Parent = badge
+
+                    local scale = Instance.new("UIScale")
+                    scale.Parent = badge
 
                     local textLabel = Instance.new("TextLabel")
                     textLabel.Name = "WarnText"
                     textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
                     textLabel.Position = UDim2.fromScale(0.5, 0.5)
-                    textLabel.Size = UDim2.fromScale(1, 1)
+                    textLabel.Size = UDim2.fromOffset(28, 28)
+                    textLabel.Rotation = -45
                     textLabel.BackgroundTransparency = 1
                     textLabel.Font = Enum.Font.GothamBlack
-                    textLabel.Text = "⚠"
-                    textLabel.TextColor3 = Color3.fromRGB(255, 200, 60)
-                    textLabel.TextSize = 32
-                    textLabel.Parent = billboardGui
-
-                    local scale = Instance.new("UIScale")
-                    scale.Parent = textLabel
+                    textLabel.TextSize = 20
+                    textLabel.Parent = badge
                 end
 
-                local warnText = v5:FindFirstChild("WarnText")
-                local scale = warnText and warnText:FindFirstChildOfClass("UIScale")
+                local badge = v5:FindFirstChild("Badge")
+                local warnText = badge and badge:FindFirstChild("WarnText")
+                local stroke = badge and badge:FindFirstChild("Stroke")
+                local scale = badge and badge:FindFirstChildOfClass("UIScale")
 
-                if warnText and scale then
+                if warnText then
                     local close = huge <= 40
-                    warnText.TextColor3 = close and Color3.fromRGB(255, 70, 80) or Color3.fromRGB(255, 200, 60)
+                    local tone = close and Color3.fromRGB(255, 70, 80) or Color3.fromRGB(255, 200, 60)
+                    warnText.Text = close and "!!" or "!"
+                    warnText.TextColor3 = tone
+                    stroke.Color = tone
                     scale.Scale = close and 1.12 or 1
                 end
             elseif killerWarn then
@@ -7438,53 +7462,53 @@ do
         billboardGui.Name = "StunRingUI"
         billboardGui.Adornee = humanoidRootPart
         billboardGui.AlwaysOnTop = true
-        billboardGui.Size = UDim2.fromOffset(96, 54)
-        billboardGui.StudsOffsetWorldSpace = Vector3.new(0, 4.6, 0)
+        billboardGui.Size = UDim2.fromOffset(220, 22)
+        billboardGui.StudsOffset = Vector3.new(0, 4, 0)
         billboardGui.ResetOnSpawn = false
         billboardGui.LightInfluence = 0
         billboardGui.Enabled = false
         billboardGui.Parent = humanoidRootPart
 
-        local scale = Instance.new("UIScale")
-        scale.Parent = billboardGui
+        local pill = Instance.new("Frame")
+        pill.Name = "Pill"
+        pill.AnchorPoint = Vector2.new(0.5, 1)
+        pill.Position = UDim2.new(0.5, 0, 0, -5)
+        pill.Size = UDim2.fromOffset(0, 0)
+        pill.AutomaticSize = Enum.AutomaticSize.XY
+        pill.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+        pill.BackgroundTransparency = 0.38
+        pill.Parent = billboardGui
 
-        local icon = Instance.new("TextLabel")
-        icon.Name = "Icon"
-        icon.AnchorPoint = Vector2.new(0.5, 0)
-        icon.Position = UDim2.fromScale(0.5, 0)
-        icon.Size = UDim2.fromOffset(40, 32)
-        icon.BackgroundTransparency = 1
-        icon.Font = Enum.Font.GothamBlack
-        icon.Text = "⚠"
-        icon.TextSize = 28
-        icon.TextColor3 = Color3.fromRGB(255, 70, 80)
-        icon.Parent = billboardGui
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 7)
+        corner.Parent = pill
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(255, 70, 80)
+        stroke.Transparency = 0.45
+        stroke.Thickness = 1
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        stroke.Parent = pill
+
+        local padding = Instance.new("UIPadding")
+        padding.PaddingLeft = UDim.new(0, 8)
+        padding.PaddingRight = UDim.new(0, 8)
+        padding.PaddingTop = UDim.new(0, 3)
+        padding.PaddingBottom = UDim.new(0, 3)
+        padding.Parent = pill
 
         local label = Instance.new("TextLabel")
         label.Name = "Label"
-        label.AnchorPoint = Vector2.new(0.5, 0)
-        label.Position = UDim2.new(0.5, 0, 0, 32)
-        label.Size = UDim2.fromOffset(96, 18)
         label.BackgroundTransparency = 1
-        label.Font = Enum.Font.GothamBlack
-        label.Text = "STUNNED"
-        label.TextSize = 14
+        label.AutomaticSize = Enum.AutomaticSize.XY
+        label.Size = UDim2.fromOffset(0, 0)
+        label.Font = Enum.Font.GothamBold
+        label.Text = "⚠ STUNNED"
+        label.TextSize = 13
         label.TextColor3 = Color3.fromRGB(255, 70, 80)
-        label.TextStrokeTransparency = 0.35
-        label.Parent = billboardGui
+        label.Parent = pill
 
-        return billboardGui, task.spawn(function()
-            local camera = workspace.CurrentCamera
-
-            while billboardGui and billboardGui.Parent do
-                if billboardGui.Enabled then
-                    local distance = (camera.CFrame.Position - humanoidRootPart.Position).Magnitude
-                    scale.Scale = math.clamp(60 / math.max(distance, 1), 0.6, 1.3)
-                end
-
-                task.wait(0.1)
-            end
-        end)
+        return billboardGui, nil
     end
 
     local function fn68(arg)
