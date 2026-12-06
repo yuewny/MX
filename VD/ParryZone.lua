@@ -35,52 +35,70 @@ end
 local RING_WIDTH = 0.22
 local ring = cylinder("Ring", 1)
 
-local tags = {}
-local function tagFor(player)
-    local tag = tags[player]
-    if tag then
-        return tag
+local alert = Instance.new("BillboardGui")
+alert.Name = "MXHUB_ZoneAlert"
+alert.AlwaysOnTop = true
+alert.Size = UDim2.fromOffset(44, 44)
+alert.StudsOffset = Vector3.new(0, 4.4, 0)
+alert.Enabled = false
+alert.Parent = anchor
+
+local badge = Instance.new("Frame")
+badge.AnchorPoint = Vector2.new(0.5, 0.5)
+badge.Position = UDim2.fromScale(0.5, 0.5)
+badge.Size = UDim2.fromOffset(28, 28)
+badge.Rotation = 45
+badge.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+badge.BackgroundTransparency = 0.15
+badge.BorderSizePixel = 0
+badge.Parent = alert
+
+local badgeCorner = Instance.new("UICorner")
+badgeCorner.CornerRadius = UDim.new(0, 7)
+badgeCorner.Parent = badge
+
+local badgeStroke = Instance.new("UIStroke")
+badgeStroke.Thickness = 2.5
+badgeStroke.Parent = badge
+
+local badgeScale = Instance.new("UIScale")
+badgeScale.Parent = badge
+
+local mark = Instance.new("TextLabel")
+mark.AnchorPoint = Vector2.new(0.5, 0.5)
+mark.Position = UDim2.fromScale(0.5, 0.5)
+mark.Size = UDim2.fromOffset(28, 28)
+mark.Rotation = -45
+mark.BackgroundTransparency = 1
+mark.Font = Enum.Font.GothamBlack
+mark.Text = "!"
+mark.TextSize = 22
+mark.Parent = badge
+
+local stunRings = {}
+local function stunRingFor(player)
+    local ringPart = stunRings[player]
+    if ringPart then
+        return ringPart
     end
-    local gui = Instance.new("BillboardGui")
-    gui.Name = "MXHUB_KillerTag"
-    gui.AlwaysOnTop = true
-    gui.Size = UDim2.fromOffset(110, 26)
-    gui.StudsOffset = Vector3.new(0, 4.6, 0)
-    gui.Parent = anchor
-
-    local box = Instance.new("Frame")
-    box.AnchorPoint = Vector2.new(0.5, 0)
-    box.Position = UDim2.fromScale(0.5, 0)
-    box.Size = UDim2.new(1, 0, 0, 24)
-    box.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-    box.BackgroundTransparency = 0.3
-    box.BorderSizePixel = 0
-    box.Parent = gui
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 7)
-    corner.Parent = box
-    local stroke = Instance.new("UIStroke")
-    stroke.Thickness = 1.5
-    stroke.Parent = box
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.fromScale(1, 1)
-    label.BackgroundTransparency = 1
-    label.Font = Enum.Font.GothamBold
-    label.TextSize = 13
-    label.TextStrokeTransparency = 0.5
-    label.Parent = box
-
-    tag = {gui = gui, label = label, stroke = stroke}
-    tags[player] = tag
-    return tag
+    ringPart = Instance.new("CylinderHandleAdornment")
+    ringPart.Name = "MXHUB_StunRing"
+    ringPart.AlwaysOnTop = false
+    ringPart.Height = 0.05
+    ringPart.Radius = 3.4
+    ringPart.InnerRadius = 2.7
+    ringPart.Color3 = COLORS.stun
+    ringPart.CFrame = CFrame.Angles(math.rad(90), 0, 0)
+    ringPart.Parent = anchor
+    stunRings[player] = ringPart
+    return ringPart
 end
 
-local function dropTag(player)
-    local tag = tags[player]
-    if tag then
-        tag.gui:Destroy()
-        tags[player] = nil
+local function dropStunRing(player)
+    local ringPart = stunRings[player]
+    if ringPart then
+        ringPart:Destroy()
+        stunRings[player] = nil
     end
 end
 
@@ -103,10 +121,16 @@ local function isKiller(player)
     return player.Team ~= nil and player.Team.Name == "Killer"
 end
 
+local hidden = true
 local function hide()
+    if hidden then
+        return
+    end
+    hidden = true
     anchor.Parent = nil
-    for player in pairs(tags) do
-        dropTag(player)
+    alert.Enabled = false
+    for player in pairs(stunRings) do
+        dropStunRing(player)
     end
 end
 
@@ -152,6 +176,7 @@ connection = MXTrack(RunService.RenderStepped:Connect(function(delta)
 
     anchor.CFrame = CFrame.new(root.Position.X, groundHeight(root, character), root.Position.Z)
     anchor.Parent = workspace.CurrentCamera
+    hidden = false
 
     local flat = CFrame.Angles(math.rad(90), 0, 0)
     ring.Radius = radius
@@ -160,19 +185,33 @@ connection = MXTrack(RunService.RenderStepped:Connect(function(delta)
     ring.Color3 = color
     ring.Transparency = 0
 
-    for player, info in pairs(seen) do
-        local character2 = player.Character
-        local tag = tagFor(player)
-        tag.gui.Adornee = info.root
-        local stunned = character2 and (character2:GetAttribute("IsStunned") == true or character2:GetAttribute("Immobile") == true)
-        local tagColor = stunned and COLORS.stun or (info.distance <= radius and COLORS.danger or COLORS.near)
-        tag.label.Text = stunned and "STUN" or "KILLER"
-        tag.label.TextColor3 = tagColor
-        tag.stroke.Color = tagColor
+    if nearestDistance then
+        local close = nearestDistance <= radius
+        local tone = _G.MX.State.ParryCooldown and COLORS.cooldown or (close and COLORS.danger or COLORS.near)
+        alert.Adornee = root
+        alert.Enabled = true
+        badgeStroke.Color = tone
+        mark.TextColor3 = tone
+        badgeScale.Scale = 1 + (close and 0.12 * math.sin(os.clock() * 9) or 0)
+    else
+        alert.Enabled = false
     end
-    for player in pairs(tags) do
+
+    for player, info in pairs(seen) do
+        local killerCharacter = player.Character
+        local stunned = killerCharacter and (killerCharacter:GetAttribute("IsStunned") == true or killerCharacter:GetAttribute("Immobile") == true)
+        if stunned then
+            local ringPart = stunRingFor(player)
+            ringPart.Adornee = info.root
+            ringPart.CFrame = CFrame.new(0, -2.8, 0) * CFrame.Angles(math.rad(90), 0, 0)
+            ringPart.Transparency = 0.1 + 0.25 * (0.5 + 0.5 * math.sin(os.clock() * 8))
+        else
+            dropStunRing(player)
+        end
+    end
+    for player in pairs(stunRings) do
         if not seen[player] then
-            dropTag(player)
+            dropStunRing(player)
         end
     end
 end))

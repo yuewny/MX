@@ -4,8 +4,6 @@ local FakePerksCard, UserCard = ctx.FakePerksCard, ctx.UserCard
 
 local Speed = _G.MX.Speed
 
-local Perk = {hyper = false, hyperBonus = 0.15}
-local Vault = {on = false}
 
 local service
 local function speedService()
@@ -46,14 +44,9 @@ local function apply(key, character, value)
     end
 end
 
-local function isSurvivor()
-    return localPlayer.Team ~= nil and localPlayer.Team.Name == "Survivors"
-end
-
-local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
-local TOTAL_CAP = 1.2
+local TOTAL_CAP = 1.1
 local RAMP_UP_PER_SECOND = 0.5
 local QUANTUM = 0.005
 local NEAR_ACTION_RANGE = 9
@@ -140,28 +133,24 @@ local function externalSpeed(character)
         return 1
     end
     local native = applied.MXHUB_Native and applied.MXHUB_Native.value or 1
-    local hyper = applied.MXHUB_Hyper and applied.MXHUB_Hyper.value or 1
-    return total / (native * hyper)
+    return total / native
 end
 
 local ramp = 1
 task.spawn(function()
     while _G.MX.ScriptAlive do
-        local dt = RunService.Heartbeat:Wait()
+        local dt = task.wait(0.05)
         local character = localPlayer.Character
         local root = character and character:FindFirstChild("HumanoidRootPart")
         local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        local survivor = isSurvivor()
         local crouching = character ~= nil and character:GetAttribute("Crouching") == true
-        local sprinting = character ~= nil and character:GetAttribute("Sprinting") == true
 
         local busy = actionBusy(character, root)
-        local hyperValue = Perk.hyper and survivor and not busy and not crouching and not sprinting and 1 + Perk.hyperBonus or nil
 
         local want = 1
         if Speed.Enabled and not busy and not crouching and movingOnGround(humanoid, root) and math.abs(externalSpeed(character) - 1) <= 0.01 then
-            local percent = math.clamp(tonumber(Speed.Percent) or 6, 0, 15) / 100
-            want = math.max(1, math.min(1 + percent, TOTAL_CAP / (hyperValue or 1)))
+            local percent = math.clamp(tonumber(Speed.Percent) or 3, 0, 10) / 100
+            want = math.max(1, math.min(1 + percent, TOTAL_CAP))
         end
 
         if want <= 1 then
@@ -174,16 +163,11 @@ task.spawn(function()
 
         local quantized = math.floor(ramp / QUANTUM + 0.5) * QUANTUM
         apply("MXHUB_Native", character, quantized > 1.004 and quantized or nil)
-        apply("MXHUB_Hyper", character, hyperValue)
     end
     for key in pairs(applied) do
         apply(key, nil, nil)
     end
 end)
-
-FakePerksCard:AddToggle("Hyperactive", false, function(on)
-    Perk.hyper = on
-end, {Flag = "FakeHA"})
 
 FakePerksCard:AddToggle("Hide Blood", false, function(on)
     if _G.MX.HideBlood then
@@ -224,7 +208,6 @@ local function patchVault(on)
 end
 
 FakePerksCard:AddToggle("Fast Vault", false, function(on)
-    Vault.on = on
     task.spawn(patchVault, on)
 end, {Flag = "FastVault"})
 
