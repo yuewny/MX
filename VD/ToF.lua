@@ -21,7 +21,6 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
 
     local tbl9 = {
         Lead = 1,
-        NoJam = true,
         FOVDot = -1,
         SkipDowned = true,
         TargetBody = "Torso",
@@ -776,13 +775,13 @@ local GetSCPs, createTargetSelectorUI, destroyTargetSelectorUI, getGunObject, ge
                 root.CFrame = CFrame.lookAt(root.Position, root.Position + Vector3.new(unit.X, 0, unit.Z))
             end)
         end
-        return item, unit, tbl9.NoJam and 3 or step
+        return item, unit, step
     end
 
     local chargeTuning = nil
     local chargeBackup = nil
     local holdPatched = nil
-    local INSTANT_AT = 0.1
+    local INSTANT_AT = 0.3
 
     local function patchHold(on)
         if type(getgc) ~= "function" or type(debug.getupvalues) ~= "function" or type(debug.setupvalue) ~= "function" then
