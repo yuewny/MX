@@ -2,42 +2,126 @@ return function(ctx)
 local MXTrack = getgenv().MXHUB_Track or function(c) return c end
     local ExtraCard, lib, localPlayer = ctx.ExtraCard, ctx.lib, ctx.localPlayer
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local UserInputService = game:GetService("UserInputService")
     local HttpService = game:GetService("HttpService")
-    local CoreGui = game:GetService("CoreGui")
 
     local SLOT_COUNT = 8
     local PAGE_SIZE = 12
     local SPAM_DELAY = 0.3
+    local EMOTE_LIST_URL = "https://pastebin.com/raw/DVUbsm3x"
     local SAVE_FILE = "MXHUB/emote_slots.json"
+    local SLOT_ATTRIBUTE = "OwnsEmoteSlots"
+    local PANEL_Z = 10
 
-    local COLOR_BG = Color3.fromRGB(20, 21, 28)
-    local COLOR_PANEL = Color3.fromRGB(30, 32, 42)
-    local COLOR_CELL = Color3.fromRGB(42, 45, 58)
     local COLOR_ACCENT = Color3.fromRGB(104, 118, 255)
-    local COLOR_TEXT = Color3.fromRGB(235, 237, 245)
-    local COLOR_MUTED = Color3.fromRGB(150, 154, 172)
     local COLOR_STOP = Color3.fromRGB(220, 70, 80)
 
     local remotes = ReplicatedStorage:FindFirstChild("Remotes")
     local handler = remotes and remotes:FindFirstChild("EmoteHandler")
     local shop = remotes and remotes:FindFirstChild("Shop")
-
     local canFile = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
 
+    local enabled = false
+    local previousAttribute
     local slots = {}
     local emoteList = {}
     local page = 1
     local activeSlot = 1
     local spamName
     local spamming = false
-    local enabled = false
-    local gui, panel, slotButtons, cellButtons, pageLabel, spamButton, centerLabel, toggleButton, playButton
-    local gameHidden = {}
-    local hideConns = {}
+    local bindToken = 0
+    local ui = {}
+    local conns = {}
+    local watchConn
+    local created = {}
+
+    local ownedMap
+    local extras = {}
+    local localTrack, localName, localSound, localConn
+
+    local function assetId(value)
+        return value ~= nil and string.match(tostring(value), "%d+") or nil
+    end
+
+    local function stopLocal()
+        if localConn then
+            localConn:Disconnect()
+            localConn = nil
+        end
+        if localTrack then
+            pcall(function()
+                localTrack:Stop(0.2)
+                localTrack:Destroy()
+            end)
+            localTrack = nil
+        end
+        if localSound then
+            localSound:Destroy()
+            localSound = nil
+        end
+        localName = nil
+    end
+
+    local function playLocal(name)
+        if localTrack and localTrack.IsPlaying and localName == name then
+            return
+        end
+        local folder = ReplicatedStorage:FindFirstChild("Emotes")
+        local entry = folder and folder:FindFirstChild(name)
+        local extra = extras[name]
+        local animId = assetId(entry and entry:GetAttribute("animationid") or extra and extra.id)
+        local char = localPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not (animId and hum and root) or hum.Health <= 0 then
+            return
+        end
+        stopLocal()
+        local animator = hum:FindFirstChildOfClass("Animator")
+        if not animator then
+            animator = Instance.new("Animator")
+            animator.Parent = hum
+        end
+        local anim = Instance.new("Animation")
+        anim.AnimationId = "rbxassetid://" .. animId
+        local ok, loaded = pcall(animator.LoadAnimation, animator, anim)
+        if not ok or not loaded then
+            return
+        end
+        localTrack = loaded
+        localName = name
+        loaded.Priority = Enum.AnimationPriority.Action4
+        loaded.Looped = true
+        loaded:Play(0.2)
+        local songId = assetId(extra and extra.song)
+        if songId then
+            localSound = Instance.new("Sound")
+            localSound.SoundId = "rbxassetid://" .. songId
+            localSound.Looped = true
+            localSound.Parent = root
+            localSound:Play()
+        end
+        localConn = MXTrack(game:GetService("RunService").Heartbeat:Connect(function()
+            if not (localTrack and localTrack.IsPlaying) or hum.Health <= 0 or hum.MoveDirection.Magnitude > 0.1 then
+                stopLocal()
+            end
+        end))
+    end
+
+    local function isOwned(name)
+        return ownedMap == nil or ownedMap[name] == true
+    end
 
     local function fire(name)
-        if handler and name and name ~= "" then
-            handler:FireServer(name)
+        if not name or name == "" then
+            return
+        end
+        if isOwned(name) then
+            if handler then
+                handler:FireServer(name)
+            end
+        else
+            playLocal(name)
         end
     end
 
@@ -69,7 +153,6 @@ local MXTrack = getgenv().MXHUB_Track or function(c) return c end
 
     local function fetchEmotes()
         local folder = ReplicatedStorage:FindFirstChild("Emotes")
-        local ownedMap
         local getOwned = shop and shop:FindFirstChild("GetOwnedEmotes")
         if getOwned then
             local ok, result = pcall(getOwned.InvokeServer, getOwned)
@@ -77,11 +160,29 @@ local MXTrack = getgenv().MXHUB_Track or function(c) return c end
                 ownedMap = result
             end
         end
-        local list = {}
+        local seen, list = {}, {}
         if folder then
             for _, child in ipairs(folder:GetChildren()) do
-                if child:IsA("Folder") and (not ownedMap or ownedMap[child.Name] == true) then
+                if child:IsA("Folder") and not seen[child.Name] then
+                    seen[child.Name] = true
                     list[#list + 1] = child.Name
+                end
+            end
+        end
+        local okGet, body = pcall(game.HttpGet, game, EMOTE_LIST_URL)
+        local okJson, data = false, nil
+        if okGet then
+            okJson, data = pcall(HttpService.JSONDecode, HttpService, body)
+        end
+        if okJson and type(data) == "table" then
+            for _, entry in pairs(data) do
+                local label = tostring(entry.name or entry.id or "")
+                local lower = string.lower(label)
+                local id = assetId(entry.id)
+                if id and id ~= "0" and not lower:find("emotold") and not lower:find("modelold") and not seen[label] then
+                    seen[label] = true
+                    extras[label] = entry
+                    list[#list + 1] = label
                 end
             end
         end
@@ -89,76 +190,46 @@ local MXTrack = getgenv().MXHUB_Track or function(c) return c end
         return list
     end
 
-    local function fillDefaultSlots()
-        local saved = loadSaved()
-        if saved then
-            for index = 1, SLOT_COUNT do
-                if type(saved[index]) == "string" and saved[index] ~= "" then
-                    slots[index] = saved[index]
-                end
-            end
-        end
-        local getEquipped = shop and shop:FindFirstChild("GetEquippedEmotes")
-        if getEquipped then
-            local ok, result = pcall(getEquipped.InvokeServer, getEquipped)
-            if ok and type(result) == "table" then
-                for key, name in pairs(result) do
-                    local index = tonumber(key)
-                    if index and index >= 1 and index <= SLOT_COUNT and type(name) == "string" and name ~= "" and not slots[index] then
-                        slots[index] = name
-                    end
-                end
-            end
-        end
-        local used = {}
-        for index = 1, SLOT_COUNT do
-            if slots[index] then
-                used[slots[index]] = true
-            end
-        end
-        local cursor = 1
-        for index = 1, SLOT_COUNT do
-            if not slots[index] then
-                while emoteList[cursor] and used[emoteList[cursor]] do
-                    cursor = cursor + 1
-                end
-                if emoteList[cursor] then
-                    slots[index] = emoteList[cursor]
-                    used[emoteList[cursor]] = true
-                end
-            end
-        end
-    end
-
     local function pageCount()
         return math.max(1, math.ceil(#emoteList / PAGE_SIZE))
     end
 
+    local function slotTitle(index)
+        local slot = ui.wheel and ui.wheel:FindFirstChild(tostring(index))
+        local frame = slot and slot:FindFirstChild("Frame")
+        return frame and frame:FindFirstChild("title")
+    end
+
+    local function applySlots()
+        for index = 1, SLOT_COUNT do
+            local title = slotTitle(index)
+            if title and slots[index] and title.Text ~= slots[index] then
+                title.Text = slots[index]
+            end
+        end
+    end
+
     local function refresh()
-        if not gui then
+        if not ui.list then
             return
         end
-        for index, slotButton in ipairs(slotButtons) do
-            local stroke = slotButton:FindFirstChildOfClass("UIStroke")
-            slotButton.Text = slots[index] or "-"
-            stroke.Color = index == activeSlot and COLOR_ACCENT or COLOR_CELL
-            stroke.Thickness = index == activeSlot and 2.5 or 1
-        end
-        for index, cell in ipairs(cellButtons) do
+        for index, cell in ipairs(ui.cells) do
             local name = emoteList[(page - 1) * PAGE_SIZE + index]
             cell.Visible = name ~= nil
             if name then
                 cell.Text = name
-                cell.BackgroundColor3 = name == spamName and COLOR_ACCENT or COLOR_CELL
+                cell.BackgroundColor3 = name == spamName and COLOR_ACCENT or Color3.new(0, 0, 0)
+                cell.BackgroundTransparency = name == spamName and 0.2 or 0.45
             end
         end
-        pageLabel.Text = "Page " .. page .. " / " .. pageCount()
-        centerLabel.Text = "Slot " .. activeSlot
-        spamButton.Text = spamming and "■  Stop" or "▶  Spam Emote"
-        spamButton.BackgroundColor3 = spamming and COLOR_STOP or COLOR_ACCENT
-        playButton.Text = spamming and "■" or "▶"
-        playButton.TextColor3 = spamming and COLOR_STOP or COLOR_TEXT
-        playButton.UIStroke.Color = spamming and COLOR_STOP or COLOR_ACCENT
+        ui.header.Text = "Slot " .. activeSlot .. "  ·  " .. page .. "/" .. pageCount()
+        ui.spam.Text = spamming and "■" or "▶  Spam"
+        ui.spam.BackgroundColor3 = spamming and COLOR_STOP or COLOR_ACCENT
+        ui.spam.BackgroundTransparency = 0.15
+        if ui.play then
+            ui.playText.Text = spamming and "■" or "▶"
+            ui.playText.TextColor3 = spamming and COLOR_STOP or Color3.new(1, 1, 1)
+        end
     end
 
     local function stopSpam()
@@ -182,6 +253,14 @@ local MXTrack = getgenv().MXHUB_Track or function(c) return c end
         end)
     end
 
+    local function toggleSpam()
+        if spamming then
+            stopSpam()
+        else
+            startSpam()
+        end
+    end
+
     local function make(class, props, parent)
         local object = Instance.new(class)
         for key, value in pairs(props) do
@@ -191,242 +270,104 @@ local MXTrack = getgenv().MXHUB_Track or function(c) return c end
         return object
     end
 
-    local function round(object, radius)
-        make("UICorner", {CornerRadius = UDim.new(0, radius)}, object)
-    end
-
-    local function button(props, parent)
-        local radius = props.Radius or 8
-        props.Radius = nil
+    local function listButton(props, parent, style)
         props.AutoButtonColor = true
         props.BorderSizePixel = 0
-        props.Font = props.Font or Enum.Font.GothamMedium
-        props.TextColor3 = props.TextColor3 or COLOR_TEXT
+        props.BackgroundColor3 = props.BackgroundColor3 or Color3.new(0, 0, 0)
+        props.BackgroundTransparency = props.BackgroundTransparency or 0.45
+        props.Font = style.Font
+        props.TextColor3 = style.Color
+        props.TextScaled = true
         local object = make("TextButton", props, parent)
-        round(object, radius)
+        make("UICorner", {CornerRadius = UDim.new(0, 6)}, object)
+        make("UITextSizeConstraint", {MaxTextSize = style.Max or 16, MinTextSize = 6}, object)
+        make("UIPadding", {
+            PaddingLeft = UDim.new(0, 3),
+            PaddingRight = UDim.new(0, 3),
+            PaddingTop = UDim.new(0, 2),
+            PaddingBottom = UDim.new(0, 2)
+        }, object)
         return object
     end
 
-    local function setPanelOpen(open)
-        if not gui then
-            return
+    local function clearBindings()
+        for _, conn in ipairs(conns) do
+            conn:Disconnect()
         end
-        panel.Visible = open
-        toggleButton.Text = open and "✕" or "🙂"
-        if open then
-            task.spawn(function()
-                local list = fetchEmotes()
-                if gui and #list > 0 then
-                    emoteList = list
-                    page = math.min(page, pageCount())
-                    refresh()
-                end
-            end)
-        end
-    end
-
-    local function buildGui()
-        gui = make("ScreenGui", {
-            Name = "MXEmotePanel",
-            ResetOnSpawn = false,
-            DisplayOrder = 60,
-            IgnoreGuiInset = true,
-            ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        })
-        local okParent = pcall(function()
-            gui.Parent = CoreGui
-        end)
-        if not okParent then
-            gui.Parent = localPlayer:WaitForChild("PlayerGui")
-        end
-
-        toggleButton = button({
-            Name = "Toggle",
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -14, 0.35, 0),
-            Size = UDim2.fromOffset(46, 46),
-            BackgroundColor3 = COLOR_BG,
-            Text = "🙂",
-            TextSize = 24,
-            Radius = 23
-        }, gui)
-        make("UIStroke", {Color = COLOR_ACCENT, Thickness = 1.5}, toggleButton)
-
-        playButton = button({
-            Name = "Play",
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -68, 0.35, 0),
-            Size = UDim2.fromOffset(46, 46),
-            BackgroundColor3 = COLOR_BG,
-            Text = "▶",
-            TextSize = 20,
-            Radius = 23
-        }, gui)
-        make("UIStroke", {Color = COLOR_ACCENT, Thickness = 1.5}, playButton)
-
-        panel = make("Frame", {
-            Name = "Panel",
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(560, 320),
-            BackgroundColor3 = COLOR_BG,
-            BorderSizePixel = 0,
-            Visible = false
-        }, gui)
-        round(panel, 14)
-        make("UIStroke", {Color = COLOR_CELL, Thickness = 1}, panel)
-        local scale = make("UIScale", {}, panel)
-
-        local function fitScale()
-            local camera = workspace.CurrentCamera
-            if camera then
-                local view = camera.ViewportSize
-                scale.Scale = math.clamp(math.min(view.X / 600, view.Y / 350), 0.5, 1.2)
+        conns = {}
+        for _, object in ipairs(created) do
+            if object.Parent then
+                object:Destroy()
             end
         end
-        fitScale()
-        local camera = workspace.CurrentCamera
-        if camera then
-            MXTrack(camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScale))
-        end
+        created = {}
+        ui = {}
+    end
 
-        local ring = make("Frame", {
-            Name = "Ring",
-            Position = UDim2.fromOffset(10, 10),
-            Size = UDim2.fromOffset(300, 300),
-            BackgroundTransparency = 1
-        }, panel)
-
-        local hub = make("Frame", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromOffset(150, 150),
-            Size = UDim2.fromOffset(70, 70),
-            BackgroundColor3 = COLOR_PANEL,
+    local function buildList(wheel, style)
+        local list = make("Frame", {
+            Name = "MXEmoteList",
+            Position = UDim2.new(1.04, 0, 0.04, 0),
+            Size = UDim2.new(0.8, 0, 0.92, 0),
+            BackgroundColor3 = Color3.new(0, 0, 0),
+            BackgroundTransparency = 0.4,
             BorderSizePixel = 0
-        }, ring)
-        round(hub, 35)
-        centerLabel = make("TextLabel", {
-            Size = UDim2.fromScale(1, 1),
+        }, wheel)
+        make("UICorner", {CornerRadius = UDim.new(0, 10)}, list)
+        make("UIPadding", {
+            PaddingLeft = UDim.new(0.04, 0),
+            PaddingRight = UDim.new(0.04, 0),
+            PaddingTop = UDim.new(0.03, 0),
+            PaddingBottom = UDim.new(0.03, 0)
+        }, list)
+        created[#created + 1] = list
+
+        ui.list = list
+        ui.header = make("TextLabel", {
+            Size = UDim2.new(1, 0, 0.09, 0),
             BackgroundTransparency = 1,
-            Font = Enum.Font.GothamBold,
-            TextSize = 14,
-            TextColor3 = COLOR_MUTED,
-            Text = "Slot 1"
-        }, hub)
-
-        slotButtons = {}
-        for index = 1, SLOT_COUNT do
-            local angle = math.rad((index - 1) * 360 / SLOT_COUNT)
-            local slot = button({
-                Name = tostring(index),
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromOffset(150 + 112 * math.sin(angle), 150 - 112 * math.cos(angle)),
-                Size = UDim2.fromOffset(76, 76),
-                BackgroundColor3 = COLOR_PANEL,
-                TextSize = 12,
-                TextWrapped = true,
-                Text = "-",
-                Radius = 38
-            }, ring)
-            make("UIStroke", {Color = COLOR_CELL, Thickness = 1}, slot)
-            make("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, slot)
-            slot.Activated:Connect(function()
-                activeSlot = index
-                if slots[index] then
-                    spamName = slots[index]
-                    fire(slots[index])
-                end
-                refresh()
-            end)
-            slotButtons[index] = slot
-        end
-
-        local side = make("Frame", {
-            Name = "Side",
-            Position = UDim2.fromOffset(322, 10),
-            Size = UDim2.fromOffset(230, 300),
-            BackgroundTransparency = 1
-        }, panel)
-
-        pageLabel = make("TextLabel", {
-            Size = UDim2.new(1, 0, 0, 22),
-            BackgroundTransparency = 1,
-            Font = Enum.Font.GothamBold,
-            TextSize = 13,
-            TextColor3 = COLOR_MUTED,
-            Text = "Page 1 / 1"
-        }, side)
+            Font = style.Font,
+            TextColor3 = style.Color,
+            TextScaled = true,
+            Text = ""
+        }, list)
+        make("UITextSizeConstraint", {MaxTextSize = 16, MinTextSize = 6}, ui.header)
 
         local grid = make("Frame", {
-            Position = UDim2.fromOffset(0, 28),
-            Size = UDim2.fromOffset(230, 194),
+            Position = UDim2.new(0, 0, 0.11, 0),
+            Size = UDim2.new(1, 0, 0.68, 0),
             BackgroundTransparency = 1
-        }, side)
+        }, list)
         make("UIGridLayout", {
-            CellSize = UDim2.fromOffset(72, 44),
-            CellPadding = UDim2.fromOffset(7, 7),
+            CellSize = UDim2.new(0.3, 0, 0.22, 0),
+            CellPadding = UDim2.new(0.05, 0, 0.04, 0),
             SortOrder = Enum.SortOrder.LayoutOrder
         }, grid)
 
-        cellButtons = {}
+        ui.cells = {}
         for index = 1, PAGE_SIZE do
-            local cell = button({
-                LayoutOrder = index,
-                BackgroundColor3 = COLOR_CELL,
-                TextSize = 11,
-                TextWrapped = true,
-                Text = ""
-            }, grid)
-            make("UIPadding", {PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4)}, cell)
+            local cell = listButton({LayoutOrder = index, Text = ""}, grid, style)
             cell.Activated:Connect(function()
                 local name = emoteList[(page - 1) * PAGE_SIZE + index]
                 if name then
                     slots[activeSlot] = name
                     spamName = name
+                    applySlots()
                     saveSlots()
                     refresh()
                 end
             end)
-            cellButtons[index] = cell
+            ui.cells[index] = cell
         end
 
         local bar = make("Frame", {
-            Position = UDim2.fromOffset(0, 234),
-            Size = UDim2.fromOffset(230, 42),
+            Position = UDim2.new(0, 0, 0.82, 0),
+            Size = UDim2.new(1, 0, 0.16, 0),
             BackgroundTransparency = 1
-        }, side)
-
-        local prev = button({
-            Size = UDim2.fromOffset(50, 42),
-            BackgroundColor3 = COLOR_CELL,
-            TextSize = 20,
-            Text = "<"
-        }, bar)
-        spamButton = button({
-            Position = UDim2.fromOffset(55, 0),
-            Size = UDim2.fromOffset(120, 42),
-            BackgroundColor3 = COLOR_ACCENT,
-            TextSize = 13,
-            Font = Enum.Font.GothamBold,
-            Text = "▶  Spam Emote"
-        }, bar)
-        local nextButton = button({
-            Position = UDim2.fromOffset(180, 0),
-            Size = UDim2.fromOffset(50, 42),
-            BackgroundColor3 = COLOR_CELL,
-            TextSize = 20,
-            Text = ">"
-        }, bar)
-
-        make("TextLabel", {
-            Position = UDim2.fromOffset(0, 282),
-            Size = UDim2.new(1, 0, 0, 16),
-            BackgroundTransparency = 1,
-            Font = Enum.Font.Gotham,
-            TextSize = 11,
-            TextColor3 = COLOR_MUTED,
-            Text = "Pick a slot, then pick an emote"
-        }, side)
+        }, list)
+        local prev = listButton({Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(0.26, 0, 1, 0), Text = "<"}, bar, style)
+        ui.spam = listButton({Position = UDim2.new(0.3, 0, 0, 0), Size = UDim2.new(0.4, 0, 1, 0), Text = ""}, bar, style)
+        local nextButton = listButton({Position = UDim2.new(0.74, 0, 0, 0), Size = UDim2.new(0.26, 0, 1, 0), Text = ">"}, bar, style)
 
         prev.Activated:Connect(function()
             page = page <= 1 and pageCount() or page - 1
@@ -436,75 +377,147 @@ local MXTrack = getgenv().MXHUB_Track or function(c) return c end
             page = page >= pageCount() and 1 or page + 1
             refresh()
         end)
-        spamButton.Activated:Connect(function()
-            if spamming then
-                stopSpam()
-            else
-                startSpam()
-            end
-        end)
-        playButton.Activated:Connect(function()
-            if spamming then
-                stopSpam()
-            else
-                startSpam()
-            end
-        end)
-        toggleButton.Activated:Connect(function()
-            setPanelOpen(not panel.Visible)
-        end)
+        ui.spam.Activated:Connect(toggleSpam)
 
+        for _, descendant in ipairs(list:GetDescendants()) do
+            if descendant:IsA("GuiObject") then
+                descendant.ZIndex = PANEL_Z
+            end
+        end
+        list.ZIndex = PANEL_Z
+    end
+
+    local function buildPlayButton(gameGui)
+        local holder = gameGui:FindFirstChild("emotebut")
+        local source = holder and holder:FindFirstChild("emote")
+        if not source then
+            return
+        end
+        if not UserInputService.TouchEnabled then
+            holder.Visible = true
+        end
+        local play = source:Clone()
+        play.Name = "MXPlay"
+        local width = source.Size.X
+        play.Position = UDim2.new(
+            source.Position.X.Scale - width.Scale * 1.15,
+            source.Position.X.Offset - width.Offset * 1.15,
+            source.Position.Y.Scale,
+            source.Position.Y.Offset
+        )
+        local icon = play:FindFirstChild("icon")
+        if icon then
+            icon.Visible = false
+        end
+        ui.playText = make("TextLabel", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromScale(0.6, 0.6),
+            BackgroundTransparency = 1,
+            Font = Enum.Font.GothamBold,
+            TextScaled = true,
+            TextColor3 = Color3.new(1, 1, 1),
+            Text = "▶",
+            ZIndex = play.ZIndex + 1
+        }, play)
+        play.Parent = holder
+        play.Activated:Connect(toggleSpam)
+        ui.play = play
+        created[#created + 1] = play
+    end
+
+    local function bind(gameGui)
+        bindToken = bindToken + 1
+        local token = bindToken
+        clearBindings()
+        local wheel = gameGui:WaitForChild("EmoteWheelvip", 5)
+        if not wheel or token ~= bindToken or not enabled then
+            return
+        end
+        ui.wheel = wheel
+
+        local style = {Font = Enum.Font.GothamBold, Color = Color3.new(1, 1, 1)}
+        local firstTitle
+        for _ = 1, 30 do
+            firstTitle = slotTitle(1)
+            if firstTitle and firstTitle.Text ~= "" then
+                break
+            end
+            task.wait(0.1)
+        end
+        if token ~= bindToken or not enabled then
+            return
+        end
+        if firstTitle then
+            style.Font = firstTitle.Font
+            style.Color = firstTitle.TextColor3
+        end
+
+        local saved = loadSaved()
+        for index = 1, SLOT_COUNT do
+            local title = slotTitle(index)
+            local current = slots[index]
+            if not current and saved and type(saved[index]) == "string" and saved[index] ~= "" then
+                current = saved[index]
+            end
+            if not current and title and title.Text ~= "" then
+                current = title.Text
+            end
+            slots[index] = current
+        end
+        local used = {}
+        for index = 1, SLOT_COUNT do
+            if slots[index] then
+                used[slots[index]] = true
+            end
+        end
+        local cursor = 1
+        for index = 1, SLOT_COUNT do
+            if not slots[index] then
+                while emoteList[cursor] and used[emoteList[cursor]] do
+                    cursor = cursor + 1
+                end
+                slots[index] = emoteList[cursor]
+                used[slots[index] or ""] = true
+            end
+        end
+
+        for index = 1, SLOT_COUNT do
+            local slot = wheel:FindFirstChild(tostring(index))
+            local title = slotTitle(index)
+            if slot and title then
+                conns[#conns + 1] = title:GetPropertyChangedSignal("Text"):Connect(function()
+                    if enabled and slots[index] and title.Text ~= slots[index] then
+                        title.Text = slots[index]
+                    end
+                end)
+                conns[#conns + 1] = slot.MouseButton1Click:Connect(function()
+                    activeSlot = index
+                    spamName = slots[index]
+                    if spamName and not isOwned(spamName) then
+                        playLocal(spamName)
+                    end
+                    refresh()
+                end)
+            end
+        end
+        applySlots()
+        buildList(wheel, style)
+        buildPlayButton(gameGui)
         refresh()
     end
 
-    local function hideScreenGui(node)
-        if node and node:IsA("ScreenGui") then
-            if gameHidden[node] == nil then
-                gameHidden[node] = node.Enabled
-            end
-            node.Enabled = false
-            hideConns[#hideConns + 1] = node:GetPropertyChangedSignal("Enabled"):Connect(function()
-                if enabled and node.Enabled then
-                    node.Enabled = false
-                end
-            end)
+    local function watchGui()
+        local playerGui = localPlayer:WaitForChild("PlayerGui")
+        local existing = playerGui:FindFirstChild("Emotes")
+        if existing then
+            task.spawn(bind, existing)
         end
-    end
-
-    local function hideGameGui()
-        local playerGui = localPlayer:FindFirstChild("PlayerGui")
-        if not playerGui then
-            return
-        end
-        hideScreenGui(playerGui:FindFirstChild("Emotes"))
-        local mobile = playerGui:FindFirstChild("Survivor-mob")
-        local wheel = mobile and mobile:FindFirstChild("EmoteWheel")
-        if wheel and wheel:IsA("GuiObject") then
-            wheel.Visible = false
-            hideConns[#hideConns + 1] = wheel:GetPropertyChangedSignal("Visible"):Connect(function()
-                if enabled and wheel.Visible then
-                    wheel.Visible = false
-                end
-            end)
-        end
-        hideConns[#hideConns + 1] = playerGui.ChildAdded:Connect(function(child)
+        watchConn = MXTrack(playerGui.ChildAdded:Connect(function(child)
             if enabled and child.Name == "Emotes" then
-                task.defer(hideScreenGui, child)
+                task.spawn(bind, child)
             end
-        end)
-    end
-
-    local function restoreGameGui()
-        for _, conn in ipairs(hideConns) do
-            conn:Disconnect()
-        end
-        hideConns = {}
-        for node, state in pairs(gameHidden) do
-            if node.Parent then
-                node.Enabled = state
-            end
-        end
-        gameHidden = {}
+        end))
     end
 
     local function setEnabled(on)
@@ -513,19 +526,24 @@ local MXTrack = getgenv().MXHUB_Track or function(c) return c end
         end
         enabled = on
         if on then
-            hideGameGui()
-            if #emoteList == 0 then
+            previousAttribute = localPlayer:GetAttribute(SLOT_ATTRIBUTE)
+            localPlayer:SetAttribute(SLOT_ATTRIBUTE, true)
+            task.spawn(function()
                 emoteList = fetchEmotes()
-                fillDefaultSlots()
-            end
-            buildGui()
+                if enabled then
+                    watchGui()
+                end
+            end)
         else
             spamming = false
-            restoreGameGui()
-            if gui then
-                gui:Destroy()
-                gui = nil
+            stopLocal()
+            bindToken = bindToken + 1
+            if watchConn then
+                watchConn:Disconnect()
+                watchConn = nil
             end
+            clearBindings()
+            localPlayer:SetAttribute(SLOT_ATTRIBUTE, previousAttribute)
         end
     end
 
